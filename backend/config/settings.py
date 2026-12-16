@@ -85,6 +85,24 @@ CACHES = {
 }
 ROUTE_CACHE_TTL_SECONDS = int(os.getenv("ROUTE_CACHE_TTL_SECONDS", "3600"))
 
+# Open-Meteo is free and requires no API key. Hourly weather results are cached
+# for 30 minutes in-process, best-effort across workers.
+WEATHER_BASE_URL = (
+    os.getenv("WEATHER_BASE_URL", "https://api.open-meteo.com/v1/forecast")
+    .strip()
+    .rstrip("/")
+)
+WEATHER_TIMEOUT_SECONDS = float(os.getenv("WEATHER_TIMEOUT_SECONDS", "15"))
+WEATHER_MAX_ATTEMPTS = int(os.getenv("WEATHER_MAX_ATTEMPTS", "3"))
+WEATHER_CACHE_TTL_SECONDS = int(os.getenv("WEATHER_CACHE_TTL_SECONDS", "1800"))
+# Open-Meteo forecast URL length stays reasonable when coordinates are batched.
+WEATHER_MAX_COORDINATES_PER_REQUEST = int(
+    os.getenv("WEATHER_MAX_COORDINATES_PER_REQUEST", "50")
+)
+WEATHER_DEFAULT_FORECAST_HOURS = int(
+    os.getenv("WEATHER_DEFAULT_FORECAST_HOURS", "48")
+)
+
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173",
