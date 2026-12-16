@@ -20,13 +20,17 @@ export interface ExampleTrip {
 
 export const EXAMPLE_TRIPS: readonly ExampleTrip[] = [
   {
-    id: 'seattle-portland',
-    name: 'Seattle → Portland',
-    summary: '20,000 lb · checkpoints every 25 mi',
-    origin: { lat: 47.6062, lon: -122.3321, label: 'Seattle, WA, USA' },
-    destination: { lat: 45.5152, lon: -122.6784, label: 'Portland, OR, USA' },
-    loadInput: '20000',
-    interval: 25,
+    id: 'dallas-kansas-city',
+    name: 'Dallas → Kansas City',
+    summary: '30,000 lb · checkpoints every 50 mi',
+    origin: { lat: 32.7767, lon: -96.797, label: 'Dallas, TX, USA' },
+    destination: {
+      lat: 39.0997,
+      lon: -94.5786,
+      label: 'Kansas City, MO, USA',
+    },
+    loadInput: '30000',
+    interval: 50,
   },
   {
     id: 'denver-salt-lake-city',

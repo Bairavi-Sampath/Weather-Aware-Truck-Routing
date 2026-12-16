@@ -709,14 +709,14 @@ describe('App planning form', () => {
         button.textContent?.includes(name),
       ) as HTMLButtonElement | undefined
 
-    const seattlePortland = findExampleButton('Seattle → Portland')
-    expect(seattlePortland).toBeTruthy()
+    const dallasKansasCity = findExampleButton('Dallas → Kansas City')
+    expect(dallasKansasCity).toBeTruthy()
     act(() => {
-      seattlePortland!.click()
+      dallasKansasCity!.click()
     })
 
-    expect(container.textContent).toContain('Seattle, WA, USA')
-    expect(container.textContent).toContain('Portland, OR, USA')
+    expect(container.textContent).toContain('Dallas, TX, USA')
+    expect(container.textContent).toContain('Kansas City, MO, USA')
     expect(container.textContent).toContain('Change origin')
     expect(container.textContent).toContain('Change destination')
     const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
@@ -726,8 +726,8 @@ describe('App planning form', () => {
     const departureInput = container.querySelector(
       '#departure-local',
     ) as HTMLInputElement
-    expect(loadInput.value).toBe('20000')
-    expect(intervalSelect.value).toBe('25')
+    expect(loadInput.value).toBe('30000')
+    expect(intervalSelect.value).toBe('50')
     const departureUtc = localDateTimeToUtcIso(departureInput.value)
     expect(departureUtc).not.toBeNull()
     expect(Date.parse(departureUtc!)).toBeGreaterThan(Date.now())
