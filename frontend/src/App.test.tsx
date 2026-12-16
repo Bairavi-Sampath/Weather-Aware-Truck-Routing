@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type {
   GeocodeResult,
+  HeatmapHour,
+  HeatmapPoint,
   PlanCheckpoint,
   PlanResponse,
   RiskLevel,
@@ -15,6 +17,21 @@ import {
   getBrowserTimeZone,
   localDateTimeToUtcIso,
 } from './lib/planForm'
+
+vi.mock('./components/TripMap', async () => {
+  const React = await import('react')
+  return {
+    TripMap: (props: {
+      selectedRouteId: string | null
+      selectedHour: number
+    }) =>
+      React.createElement('div', {
+        'data-testid': 'trip-map',
+        'data-selected-route': props.selectedRouteId ?? '',
+        'data-selected-hour': String(props.selectedHour),
+      }),
+  }
+})
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true
@@ -106,6 +123,43 @@ function checkpoint(
   }
 }
 
+function hourlyEntry(
+  offset: number,
+  level: RiskLevel | null,
+): HeatmapHour {
+  const available = level !== null
+  return {
+    offset_hours: offset,
+    time_utc: new Date(
+      Date.parse('2026-12-19T21:00:00Z') + offset * 3_600_000,
+    ).toISOString(),
+    risk_level: level,
+    risk_reason: available
+      ? `Weather risk is ${level}.`
+      : 'Weather data is unavailable: wind speed missing.',
+    available,
+  }
+}
+
+function heatPoint(
+  latitude: number,
+  longitude: number,
+  routeIds: string[],
+  overrides: Record<number, RiskLevel | null> = {},
+): HeatmapPoint {
+  return {
+    latitude,
+    longitude,
+    route_ids: routeIds,
+    hourly: Array.from({ length: 49 }, (_, hour) =>
+      hourlyEntry(
+        hour,
+        hour in overrides ? overrides[hour] : 'Low',
+      ),
+    ),
+  }
+}
+
 function planFixture(): PlanResponse {
   const incompleteRisk: RiskResult = {
     level: null,
@@ -145,9 +199,11 @@ function planFixture(): PlanResponse {
           complete: true,
           checkpoint_count: 2,
           unavailable_checkpoint_count: 0,
-          no_travel_miles: 0,
-          severe_miles: 0,
+          low_miles: 20,
+          moderate_miles: 20,
           high_miles: 0,
+          severe_miles: 0,
+          no_travel_miles: 0,
           average_risk: 0.5,
           duration_seconds: 7_200,
           duration_minutes: 120,
@@ -187,9 +243,11 @@ function planFixture(): PlanResponse {
           complete: false,
           checkpoint_count: 2,
           unavailable_checkpoint_count: 1,
-          no_travel_miles: 0,
-          severe_miles: 0,
+          low_miles: 0,
+          moderate_miles: 0,
           high_miles: 0,
+          severe_miles: 0,
+          no_travel_miles: 0,
           average_risk: null,
           duration_seconds: 8_400,
           duration_minutes: 140,
@@ -232,8 +290,11 @@ function planFixture(): PlanResponse {
       incomplete_route_ids: ['B'],
     },
     recommended_route_id: 'A',
-    heatmap_points: [],
-    heatmap_point_count: 0,
+    heatmap_points: [
+      heatPoint(47.3, -122.3, ['A', 'B'], { 0: 'Low', 1: 'Moderate', 2: null }),
+      heatPoint(46.4, -122.6, ['A'], { 0: 'High', 1: null, 2: null }),
+    ],
+    heatmap_point_count: 2,
     warnings: [
       'Only 2 valid routes could be generated.',
       'Incomplete routes cannot be recommended because weather data is unavailable: B.',
@@ -480,23 +541,97 @@ describe('App planning form', () => {
     expect(text).toContain('Only 2 valid routes could be generated.')
     expect(text).toContain('Direct')
     expect(text).toContain('Longer alternative')
+    expect(text).toContain('Recommended')
     expect(text).toContain('40 mi')
+    expect(text).toContain('2 h')
+    expect(text).toContain('Low: 20 mi')
+    expect(text).toContain('Moderate: 20 mi')
+    expect(text).toContain('High: 0 mi')
+    expect(text).toContain('Severe: 0 mi')
     expect(text).toContain('No Travel: 0 mi')
-    expect(text).toContain('0.50')
+    expect(text).toContain('Average risk: 0.50')
     expect(text).toContain(
-      'This route is incomplete: weather data is unavailable at 1 of 2 checkpoints',
+      'Incomplete route: weather data is unavailable at 1 of 2 checkpoints.',
+    )
+    expect(text).toContain(
+      'Average risk and risk-level miles are unavailable',
     )
     expect(text).toContain('Unavailable')
-    expect(text).toContain('Weather data is unavailable: wind speed missing.')
     expect(text).toContain('Departure:')
     expect(text).toContain(`(${timeZone})`)
     expect(text).toContain('2.0 KB')
+    expect(text).toContain('Uncompressed response size')
     expect(text).toMatch(/4,?322 ms/)
-    expect(text).toContain(
+    expect(text).toContain('Heatmap forecast: departure + 0 h')
+    expect(text).toContain('Risk legend')
+    expect(text).toContain('OpenStreetMap')
+    expect(text).toContain('openrouteservice')
+    expect(text).toContain('Open-Meteo')
+    expect(text).not.toContain(
       'Map and corridor heatmap will be added in the next step.',
     )
-    expect(container.querySelector('.leaflet-container')).toBeNull()
     expect(text).not.toContain('Planning your trip…')
+
+    const map = container.querySelector(
+      '[data-testid="trip-map"]',
+    ) as HTMLElement | null
+    expect(map).toBeTruthy()
+    expect(map!.dataset.selectedRoute).toBe('A')
+    expect(map!.dataset.selectedHour).toBe('0')
+
+    const callsBeforeSlider = fetchMock.mock.calls.length
+    const hourSlider = container.querySelector(
+      '#heatmap-hour',
+    ) as HTMLInputElement
+    act(() => {
+      setControlValue(hourSlider, '1')
+    })
+    await waitForUi()
+    expect(map!.dataset.selectedHour).toBe('1')
+    expect(container.textContent).toContain(
+      'Heatmap forecast: departure + 1 h',
+    )
+    expect(container.textContent).toContain(
+      'Partial heatmap: weather data is unavailable for 1 of 2 corridor points',
+    )
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeSlider)
+
+    act(() => {
+      setControlValue(hourSlider, '2')
+    })
+    await waitForUi()
+    expect(map!.dataset.selectedHour).toBe('2')
+    expect(container.textContent).toContain(
+      'Corridor heatmap unavailable at this hour: weather data is missing for all 2 corridor points.',
+    )
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeSlider)
+
+    const routeButtons = Array.from(
+      container.querySelectorAll('button[aria-pressed]'),
+    ) as HTMLButtonElement[]
+    expect(routeButtons).toHaveLength(2)
+    const routeBButton = routeButtons.find((button) =>
+      button.textContent?.includes('Longer alternative'),
+    )
+    expect(routeBButton).toBeTruthy()
+    const routeAButton = routeButtons.find((button) =>
+      button.textContent?.includes('Direct'),
+    )
+    expect(routeAButton?.textContent).toContain('Recommended')
+    act(() => {
+      routeBButton!.click()
+    })
+    await waitForUi()
+    expect(routeBButton!.getAttribute('aria-pressed')).toBe('true')
+    expect(map!.dataset.selectedRoute).toBe('B')
+    expect(container.textContent).toContain(
+      'Route B — Longer alternative',
+    )
+    expect(container.textContent).toContain('Unavailable')
+    expect(container.textContent).toContain(
+      'Weather data is unavailable: wind speed missing.',
+    )
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeSlider)
   })
 
   it('shows API errors with code and retry guidance', async () => {

@@ -346,9 +346,11 @@ class RouteMetricTests(SimpleTestCase):
         self.assertTrue(metrics["complete"])
         self.assertEqual(metrics["checkpoint_count"], 4)
         self.assertEqual(metrics["unavailable_checkpoint_count"], 0)
-        self.assertEqual(metrics["no_travel_miles"], 0)
-        self.assertEqual(metrics["severe_miles"], 0)
+        self.assertEqual(metrics["low_miles"], 22)
+        self.assertEqual(metrics["moderate_miles"], 12)
         self.assertEqual(metrics["high_miles"], 25)
+        self.assertEqual(metrics["severe_miles"], 0)
+        self.assertEqual(metrics["no_travel_miles"], 0)
         # (12.4*1 + 25.2*2) / 60 = 1.046666... -> 1.05
         self.assertEqual(metrics["average_risk"], 1.05)
         self.assertEqual(metrics["duration_seconds"], 3_600.0)

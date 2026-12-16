@@ -76,9 +76,11 @@ export interface RouteMetrics {
   complete: boolean
   checkpoint_count: number
   unavailable_checkpoint_count: number
-  no_travel_miles: number
-  severe_miles: number
+  low_miles: number
+  moderate_miles: number
   high_miles: number
+  severe_miles: number
+  no_travel_miles: number
   average_risk: number | null
   duration_seconds: number
   duration_minutes: number

@@ -117,9 +117,9 @@ export default function App() {
           </h1>
           <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-400">
             Search for an origin and destination, choose a departure time, load,
-            and checkpoint interval, and let the Django API plan the trip. This
-            step shows text route summaries and a recommendation; the map and
-            heatmap come next.
+            and checkpoint interval, and let the Django API plan the trip. See
+            up to three routes on a map, checkpoint weather risk, a 0–48 hour
+            corridor heatmap, and a server-calculated recommendation.
           </p>
         </header>
 
@@ -324,7 +324,11 @@ export default function App() {
         )}
 
         {planState.status === 'success' && (
-          <PlanResults data={planState.data} timeZone={timeZone} />
+          <PlanResults
+            key={planState.data.generated_at}
+            data={planState.data}
+            timeZone={timeZone}
+          />
         )}
 
         <footer className="mt-10 text-xs text-slate-600">

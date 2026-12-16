@@ -14,6 +14,8 @@ from typing import Any
 
 from .risk import (
     HIGH,
+    LOW,
+    MODERATE,
     NO_TRAVEL,
     RISK_LEVELS,
     RISK_WEIGHTS,
@@ -126,9 +128,11 @@ def evaluate_route(route: Mapping[str, Any], load_lbs: Any) -> dict[str, Any]:
         "complete": complete,
         "checkpoint_count": len(checkpoints),
         "unavailable_checkpoint_count": unavailable_checkpoint_count,
-        "no_travel_miles": _round_half_up(level_miles[NO_TRAVEL], 0),
-        "severe_miles": _round_half_up(level_miles[SEVERE], 0),
+        "low_miles": _round_half_up(level_miles[LOW], 0),
+        "moderate_miles": _round_half_up(level_miles[MODERATE], 0),
         "high_miles": _round_half_up(level_miles[HIGH], 0),
+        "severe_miles": _round_half_up(level_miles[SEVERE], 0),
+        "no_travel_miles": _round_half_up(level_miles[NO_TRAVEL], 0),
         "average_risk": average_risk,
         "duration_seconds": duration_seconds,
         "duration_minutes": _round_half_up(duration_seconds / 60.0, 2),

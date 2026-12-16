@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import gzip
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -293,6 +294,33 @@ class PlanEndpointSuccessTests(SimpleTestCase):
         )
         self.assertNotIn("risk", generation["routes"][0])
         self.assertNotIn("metrics", generation["routes"][0])
+
+    @patch("trips.services.plan.build_plan_samples")
+    @patch("trips.services.plan.generate_routes")
+    @patch("trips.views.get_ors_client")
+    def test_plan_response_is_gzip_compressed_when_accepted(
+        self, get_ors_client, generate, build_samples
+    ):
+        get_ors_client.return_value = FakeOrsClient()
+        generate.return_value = route_result(
+            [dense_route("A", 60.0, 3_600.0, label="Direct")]
+        )
+        build_samples.side_effect = real_sampling_with_fake_weather()
+
+        response = self.csrf_client.post(
+            PLAN_URL,
+            data=json.dumps(self.payload),
+            content_type="application/json",
+            HTTP_ACCEPT_ENCODING="gzip",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Encoding"], "gzip")
+        self.assertIn("Accept-Encoding", response["Vary"])
+        uncompressed = gzip.decompress(response.content)
+        self.assertLess(len(response.content), len(uncompressed))
+        body = json.loads(uncompressed)
+        self.assertEqual(body["response_size_bytes"], len(uncompressed))
 
     @patch("trips.services.plan.build_plan_samples")
     @patch("trips.services.plan.generate_routes")
