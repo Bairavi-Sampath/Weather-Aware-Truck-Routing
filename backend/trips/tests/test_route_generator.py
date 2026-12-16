@@ -1,7 +1,8 @@
 import math
+import threading
 
 from django.core.cache import cache
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from trips.services import route_generator as generator
 from trips.services.ors import OrsInputError, OrsNoRoute
@@ -251,6 +252,27 @@ class ThreeRouteTests(RouteGeneratorTestCase):
 
         for route in result["routes"]:
             self.assertGreaterEqual(len(route["geometry"]["coordinates"]), 2)
+
+    @override_settings(ORS_MAX_CONCURRENCY=2)
+    def test_left_and_right_candidate_requests_run_in_parallel(self):
+        barrier = threading.Barrier(2)
+        client = FakeOrsClient()
+        original = client.directions_via
+
+        def concurrent_directions(coordinates, load_lbs):
+            if len(coordinates) == 3:
+                # Both sides of the first candidate round must be in flight
+                # together; sequential calls would time out here.
+                barrier.wait(timeout=2)
+            return original(coordinates, load_lbs)
+
+        client.directions_via = concurrent_directions
+
+        result = self.generate(client)
+
+        self.assertEqual([route["id"] for route in result["routes"]], ["A", "B", "C"])
+        self.assertEqual(result["ors_calls_used"], 4)
+        self.assertEqual(len(client.calls), 3)
 
     def test_waypoints_sit_on_opposite_sides_of_the_direct_route(self):
         client = FakeOrsClient()

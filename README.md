@@ -10,7 +10,7 @@ Weather-aware truck routing assessment app. Enter an origin, destination, depart
 
 - Search and select origin and destination places using the backend geocoding endpoint (openrouteservice/Pelias).
 - Enter departure time in the browser's local timezone (converted to UTC before sending), load weight in pounds, and a checkpoint interval of 10, 25, or 50 miles.
-- Three one-click example trips (`Dallas → Kansas City`, `Denver → Salt Lake City`, and `Chicago → Detroit`) fill the form with known coordinates and a future departure time. All three return three routes (`A`, `B`, `C`) in live checks.
+- Three one-click example trips (`Dallas → Kansas City`, `Denver → Salt Lake City`, and `Chicago → Detroit`) fill the form with known coordinates and a future departure time. All three returned three routes (`A`, `B`, `C`) in live checks on 2026-12-16.
 - Up to three driving-hgv routes: a direct route (A) plus waypoint-based left/right alternatives (B and C). Some trips may return fewer than three routes.
 - Checkpoints at the selected interval plus origin and destination, with ETAs derived from openrouteservice step durations.
 - Weather at each checkpoint ETA: wind speed, rain (`rain + showers`), and snowfall, using nearest-hour wind and end-of-hour precipitation.
@@ -41,24 +41,25 @@ Django 5.2 API (stateless, no database)
 - `config/settings.py` — environment loading, gzip middleware, CORS, LocMem caches, security settings. `DATABASES = {}`; there are no models or migrations.
 - `trips/views.py` and `trips/urls.py` — HTTP endpoints and JSON error responses.
 - `trips/services/ors.py` — openrouteservice client. Sends the API key in the `Authorization` header (never in URLs or error messages), handles retries/timeouts, converts `(load_lbs + 35,000 lb)` to metric tonnes for ORS HGV routing, and normalizes routes.
-- `trips/services/route_generator.py` — direct route plus offset-waypoint candidate generation, batched snapping, alternative validation (duration, overlap, waypoint spur), route cache, and warnings.
-- `trips/services/weather.py` — Open-Meteo client with coordinate batching, retries/timeouts, 30-minute cache, forecast-window checks (maximum 16 days / 384 hours), and hourly lookup rules.
-- `trips/services/plan_sampling.py` — checkpoint placement, ETAs from ORS step durations, half-distance ownership, corridor heatmap sampling/deduplication/cap, and batched weather fetching.
+- `trips/services/route_generator.py` — direct route plus offset-waypoint candidate generation, batched snapping, bounded-parallel left/right candidate ORS calls within the 14-call budget, alternative validation (duration, overlap, waypoint spur), route cache, and warnings.
+- `trips/services/weather.py` — Open-Meteo client with coordinate batching, per-point rounded-coordinate cache entries, per-minute rate-limit retries respecting `Retry-After` (daily limits are not retried), retries/timeouts, forecast-window checks (maximum 16 days / 384 hours), and hourly lookup rules.
+- `trips/services/plan_sampling.py` — checkpoint placement, ETAs from ORS step durations, half-distance ownership, corridor heatmap sampling/deduplication/80-point cap, nearby weather-coordinate reuse, and batched weather fetching.
 - `trips/services/risk.py` — pure risk classification and load rules; no Django, network, cache, or database access.
 - `trips/services/recommendation.py` — pure route metrics, ranking, recommendation sentences, and heatmap risk application.
 - `trips/services/plan.py` — request validation, orchestration, response geometry simplification (Ramer–Douglas–Peucker, 25 m tolerance, endpoints preserved), and response metadata.
 
-Django's cache is `LocMemCache` (in-process): route results are cached for 1 hour by default and hourly weather for 30 minutes. With multiple workers or on restart, this cache is best-effort and not shared.
+Django's cache is `LocMemCache` (in-process): route results are cached for 1 hour by default and hourly weather for 30 minutes per rounded coordinate. With multiple workers or on restart, this cache is best-effort and not shared.
 
 ### Frontend (`frontend/`)
 
-- `src/App.tsx` — form state, example trips, API calls, loading/error states, stale-request handling.
-- `src/components/PlaceSearch.tsx` — geocoding search and place selection.
-- `src/components/PlanResults.tsx` — recommendation panel, route cards, route notes, heatmap controls, checkpoint timeline, and trip details.
-- `src/components/TripMap.tsx` — Leaflet map lifecycle, route lines, checkpoint markers/popups, and five risk-level heat layers.
+- `src/App.tsx` — responsive layout (map plus form/results sidebar), form state, example trips, API calls, loading/error states, stale-request handling, and map/result selection state.
+- `src/components/PlaceSearch.tsx` — geocoding search and place selection (browser does not call ORS directly).
+- `src/components/PlanResults.tsx` — recommendation panel, route cards with metrics and warnings, plain-language route notes, and a collapsible checkpoint timeline for the selected route.
+- `src/components/MapBottomOverlay.tsx` — 0–48 hour heatmap slider, forecast time, risk legend, missing/partial heatmap notices, and data attribution/prompt.
+- `src/components/TripMap.tsx` — Leaflet map lifecycle, selectable route polylines with recommended-route highlighting, checkpoint markers/popups for the selected route, and five risk-level heat layers.
 - `src/lib/api.ts` — typed API client and error handling.
 - `src/lib/planForm.ts`, `src/lib/mapDisplay.ts`, `src/lib/warnings.ts`, `src/lib/leafletHeat.ts` — form validation/departure conversion, display formatting/colors/heat helpers, plain-language warning translation, and `leaflet.heat` loading.
-- React only displays backend risk values, colors, and reasons; it does not classify weather risk or choose a route.
+- React displays backend risk values and reasons using client-side display colors; it does not classify weather risk, rank routes, or choose a recommendation.
 
 ## Local setup from a fresh clone
 
@@ -125,6 +126,7 @@ Environment files are git-ignored; only `.env.example` files are tracked. Never 
 | `ORS_BASE_URL` | `https://api.heigit.org` | openrouteservice base URL. |
 | `ORS_TIMEOUT_SECONDS` | `15` | Per-request ORS timeout. |
 | `ORS_MAX_ATTEMPTS` | `3` | ORS request attempt limit for retryable failures. |
+| `ORS_MAX_CONCURRENCY` | `2` | Maximum parallel ORS candidate-direction requests within the per-plan call limit. |
 | `ROUTE_CACHE_TTL_SECONDS` | `3600` | Route cache TTL in seconds. |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed frontend origins. |
 | `CORS_ALLOWED_ORIGIN_REGEXES` | empty (`render.yaml` sets `^https://.*\.vercel\.app$`) | Regex origin allow-list for CORS. |
@@ -137,6 +139,9 @@ Environment files are git-ignored; only `.env.example` files are tracked. Never 
 | `WEATHER_CACHE_TTL_SECONDS` | `1800` | Weather cache TTL in seconds. |
 | `WEATHER_MAX_COORDINATES_PER_REQUEST` | `50` | Coordinates batched per Open-Meteo request. |
 | `WEATHER_DEFAULT_FORECAST_HOURS` | `48` | Default forecast hours when no explicit window is given. |
+| `WEATHER_COORDINATE_DECIMALS` | `2` | Decimal places used for per-coordinate weather cache keys and requests. |
+| `WEATHER_MAX_RETRY_WAIT_SECONDS` | `15` | Total wait budget for brief per-minute rate-limit retries; longer waits return 429 with `Retry-After`. |
+| `WEATHER_REUSE_RADIUS_MILES` | `5` | Distance within which checkpoints/heatmap points reuse an already-registered weather coordinate. |
 | `DJANGO_LOG_LEVEL` | `INFO` | Root logging level. |
 
 `PYTHON_VERSION=3.12.9` is also set in `render.yaml`.
@@ -231,7 +236,9 @@ The component risk is the highest of wind, rain, and snow.
 - Checkpoints are placed every 10, 25, or 50 miles along the route plus start and destination. ETAs use ORS step durations (falling back to legs or linear distance if steps/legs are unavailable).
 - Each checkpoint owns half the distance to each neighbor; the first and last checkpoints own half the distance to their only neighbor. Owned miles sum to the route distance.
 - Route metrics round risk-level miles to whole miles and average risk to 2 decimal places before ranking.
-- Heatmap points are sampled along each route at 25-mile spacing with lateral bands at 0, ±12.5, and ±25 miles, deduplicated at about 2 miles, and deterministically capped at 150 points. Each point appears once with the route IDs that hit it.
+- Heatmap points are sampled along each route at 25-mile spacing with lateral bands at 0, ±12.5, and ±25 miles, deduplicated at about 2 miles, and deterministically capped at 80 points. Each point appears once with the route IDs that hit it.
+- Checkpoints and heatmap points share one weather coordinate registry: a coordinate within 5 miles of an already-registered point reuses that weather lookup. Open-Meteo requests and cache entries are keyed by rounded coordinates (2 decimals by default), so repeated or nearby plans reuse cached points.
+- A per-minute Open-Meteo 429 is retried briefly only when its `Retry-After` / reset delay fits the wait budget; a daily (or hourly) limit is not retried and is returned immediately as `weather_rate_limited`.
 - Every heatmap point has 49 hourly entries (departure + 0 through +48 hours); the same risk function and load rules apply to every entry before the HTTP response omits raw weather values and returns `risk_level`, `risk_reason`, and `available`. The frontend maps each point once per hour so overlapping route bands do not multiply risk.
 
 ### Ranking and recommendation
@@ -279,11 +286,11 @@ Frontend tests use Vitest (node environment by default, with `jsdom` enabled in 
 ## Assumptions and limitations
 
 - **Route count:** the app aims for three routes (direct A plus left/right alternatives B/C), but some trips legitimately produce only two or one after snapping, duration, overlap, and waypoint-spur rejection (for example, `Dallas → Denver` returned only 2 routes in live testing). The API includes a warning and the UI explains reduced route options. Route generation is limited to 12 candidate directions and 14 ORS calls per uncached request; first-pass alternatives must be at most 1.4x direct duration, and second-pass longer alternatives at most 1.8x.
-- **Caching:** route and weather caches are in-process LocMemCache, not shared across processes. With Render's two gunicorn workers, cache hits are best-effort, and restarts or cold starts clear cached data.
+- **Caching:** route and per-point rounded-coordinate weather caches are in-process LocMemCache, not shared across processes. With Render's two gunicorn workers, cache hits are best-effort, and restarts or cold starts clear cached data.
 - **Forecast limit:** Open-Meteo's 16-day / 384-hour horizon limits how far ahead a departure and its full trip can be planned. The heatmap itself only covers departure + 0–48 hours.
 - **Truck model:** ORS routing assumes the `driving-hgv` profile with `(load + 35,000 lb)` as the vehicle weight. Risk load rules use only the entered load. Height, width, axle limits, hazmat, tolls, live traffic, turn-by-turn navigation, and road-level restrictions are not modeled.
 - **No driver rest breaks:** ETAs are continuous driving durations from ORS; hours-of-service/rest breaks are not included.
-- **Upstream services and latency:** live planning requires openrouteservice and Open-Meteo availability and the configured ORS key. Free-tier rate limits, ORS latency, and Render free-tier cold starts can make requests slow; the API retries retryable upstream failures and the UI explains that the server may be waking up. Requests are synchronous.
+- **Upstream services and latency:** live planning requires openrouteservice and Open-Meteo availability and the configured ORS key. Free-tier rate limits (including Open-Meteo's per-minute coordinate-cost limit), ORS latency, and Render free-tier cold starts can make requests slow. Independent left/right ORS candidate routes are requested in bounded parallel batches, Open-Meteo weather is cached and reused, and the API briefly retries per-minute weather limits within a wait budget; daily weather limits and longer waits return 429 immediately. The UI explains that the server may be waking up. Requests are synchronous.
 - **Hosted deployment:** Render/Vercel manifests exist, but deployment is not completed/verified here. `frontend/vercel.json` configures a static Vite build and does not itself include an `/api` rewrite; a split deployment must set `VITE_API_BASE_URL` to the backend `/api` URL and configure CORS on the backend.
 - **Weather fidelity:** Open-Meteo grid forecast data is used at checkpoint/heatmap coordinates with the documented timing rules. No interpolation, historical data, radar nowcasting, or synthetic weather fallback is implemented.
 - **Map tiles:** Leaflet loads public OpenStreetMap tiles over the internet; an offline or blocked tile server leaves the basemap blank even if routes are present.
@@ -295,4 +302,4 @@ Frontend tests use Vitest (node environment by default, with `jsdom` enabled in 
 - Geocoding, routing, and snapping by [openrouteservice](https://openrouteservice.org/) (HeiGIT), using the `driving-hgv` profile and Pelias geocoding.
 - Weather data by [Open-Meteo](https://open-meteo.com/).
 
-These attributions are displayed on the map and in the results map/legend section. The app also uses Leaflet and `leaflet.heat` for map rendering and heatmap visualization.
+These attributions appear in the map attribution control and in the map overlay's data line once a trip plan is loaded. The app also uses Leaflet and `leaflet.heat` for map rendering and heatmap visualization.

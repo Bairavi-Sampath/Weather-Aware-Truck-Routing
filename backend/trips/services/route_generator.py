@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
 from typing import Any
 
@@ -574,6 +575,79 @@ def _attach_overlap_matrix(routes: list[dict[str, Any]]) -> None:
             second["overlap_ratio"] = second["overlap"]["max"]
 
 
+def _candidate_round_key(spec: dict[str, Any]) -> tuple[float, float, float]:
+    return (
+        round(float(spec["position_fraction"]), 6),
+        round(float(spec["fraction"]), 6),
+        round(float(spec["offset_m"]), 1),
+    )
+
+
+def _max_candidate_concurrency() -> int:
+    try:
+        return max(1, int(getattr(settings, "ORS_MAX_CONCURRENCY", 2)))
+    except (TypeError, ValueError):
+        return 2
+
+
+def _direction_outcome(
+    client: OrsClient,
+    origin_point: tuple[float, float],
+    waypoint: tuple[float, float],
+    destination_point_value: tuple[float, float],
+    load_lbs: Any,
+) -> dict[str, Any]:
+    try:
+        return {
+            "route": client.directions_via(
+                [origin_point, waypoint, destination_point_value], load_lbs
+            ),
+            "error": None,
+            "exception": None,
+        }
+    except (OrsNoRoute, OrsBadRequest, OrsInputError) as exc:
+        return {"route": None, "error": "no_route", "exception": exc}
+
+
+def _fetch_direction_batch(
+    *,
+    client: OrsClient,
+    origin_point: tuple[float, float],
+    destination_point_value: tuple[float, float],
+    load_lbs: Any,
+    plans: Sequence[dict[str, Any]],
+    max_workers: int,
+) -> list[dict[str, Any]]:
+    if len(plans) <= 1 or max_workers <= 1:
+        return [
+            _direction_outcome(
+                client,
+                origin_point,
+                plan["waypoint"],
+                destination_point_value,
+                load_lbs,
+            )
+            for plan in plans
+        ]
+
+    def run(plan: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return _direction_outcome(
+                client,
+                origin_point,
+                plan["waypoint"],
+                destination_point_value,
+                load_lbs,
+            )
+        except Exception as exc:  # surfaced in candidate order by the caller
+            return {"route": None, "error": None, "exception": exc}
+
+    worker_count = min(max_workers, len(plans))
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
+        futures = [executor.submit(run, plan) for plan in plans]
+        return [future.result() for future in futures]
+
+
 def _evaluate_candidates(
     *,
     client: OrsClient,
@@ -593,146 +667,228 @@ def _evaluate_candidates(
     allow_new_calls: bool = True,
 ) -> tuple[int, int]:
     direct_duration = float(direct.get("duration_seconds") or 0)
+    max_concurrency = _max_candidate_concurrency()
+    index = 0
 
-    for spec, snap_result in zip(specs, snap_results):
-        side = spec["side"]
-        if accepted[side] is not None:
-            continue
+    while index < len(specs):
+        round_key = _candidate_round_key(specs[index])
+        round_end = index + 1
+        while (
+            round_end < len(specs)
+            and _candidate_round_key(specs[round_end]) == round_key
+        ):
+            round_end += 1
+        round_specs = specs[index:round_end]
+        round_snaps = snap_results[index:round_end]
 
-        raw_waypoint = spec["raw_waypoint"]
-        attempt = {
-            "pass": spec["pass"],
-            "side": side,
-            "position_fraction": round(spec["position_fraction"], 4),
-            "fraction": spec["fraction"],
-            "offset_m": round(spec["offset_m"], 1),
-            "raw_waypoint": {
-                "lat": round(raw_waypoint[0], 6),
-                "lon": round(raw_waypoint[1], 6),
-            },
-            "waypoint": None,
-            "snap_name": None,
-            "snapped_distance_m": None,
-            "status": "accepted",
-            "duration_ratio": None,
-            "duration_limit": spec["duration_limit"],
-            "overlap": None,
-            "spur_ratio": None,
-            "reused": False,
-        }
-
-        if snap_result is None:
-            attempt["status"] = "snap_failed"
-            attempts.append(attempt)
-            continue
-
-        waypoint = (float(snap_result["lat"]), float(snap_result["lon"]))
-        attempt["waypoint"] = {
-            "lat": round(waypoint[0], 6),
-            "lon": round(waypoint[1], 6),
-        }
-        attempt["snap_name"] = snap_result.get("name")
-        attempt["snapped_distance_m"] = snap_result.get("snapped_distance_m")
-        key = (round(waypoint[0], 6), round(waypoint[1], 6))
-
-        if key in fetched_routes:
-            cached = fetched_routes[key]
-            attempt["reused"] = True
-            if cached.get("error") is not None:
-                attempt["status"] = cached["error"]
-                attempts.append(attempt)
-                continue
-            candidate = copy.deepcopy(cached["route"])
-        else:
-            if not allow_new_calls:
-                continue
-            if (
-                direction_attempts >= max_direction_attempts
-                or calls_used >= MAX_ORS_CALLS_PER_REQUEST
+        # Candidates in the same round are the independent left/right options
+        # for one offset. Fetch at most one new direction per side in parallel,
+        # still respecting the overall direction and ORS call limits.
+        pending_outcomes: dict[int, dict[str, Any]] = {}
+        plans: list[dict[str, Any]] = []
+        planned_keys: set[tuple[float, float]] = set()
+        remaining_direction = max(0, max_direction_attempts - direction_attempts)
+        remaining_calls = max(0, MAX_ORS_CALLS_PER_REQUEST - calls_used)
+        slots = min(max_concurrency, remaining_direction, remaining_calls)
+        if allow_new_calls and slots > 0:
+            for local_index, (spec, snap_result) in enumerate(
+                zip(round_specs, round_snaps)
             ):
-                continue
-            direction_attempts += 1
-            calls_used += 1
-            try:
-                candidate = client.directions_via(
-                    [origin_point, waypoint, destination_point_value], load_lbs
+                side = spec["side"]
+                if accepted[side] is not None or snap_result is None:
+                    continue
+                waypoint = (
+                    float(snap_result["lat"]),
+                    float(snap_result["lon"]),
                 )
-            except (OrsNoRoute, OrsBadRequest, OrsInputError):
-                fetched_routes[key] = {"route": None, "error": "no_route"}
-                attempt["status"] = "no_route"
-                attempts.append(attempt)
+                key = (round(waypoint[0], 6), round(waypoint[1], 6))
+                if key in fetched_routes or key in planned_keys:
+                    continue
+                if len(plans) >= slots:
+                    break
+                plans.append(
+                    {
+                        "local_index": local_index,
+                        "waypoint": waypoint,
+                        "key": key,
+                    }
+                )
+                planned_keys.add(key)
+
+        if plans:
+            direction_attempts += len(plans)
+            calls_used += len(plans)
+            outcomes = _fetch_direction_batch(
+                client=client,
+                origin_point=origin_point,
+                destination_point_value=destination_point_value,
+                load_lbs=load_lbs,
+                plans=plans,
+                max_workers=max_concurrency,
+            )
+            for plan, outcome in zip(plans, outcomes):
+                pending_outcomes[plan["local_index"]] = outcome
+
+        for local_index, (spec, snap_result) in enumerate(
+            zip(round_specs, round_snaps)
+        ):
+            side = spec["side"]
+            if accepted[side] is not None:
                 continue
-            except OrsError:
-                raise
-            fetched_routes[key] = {
-                "route": copy.deepcopy(candidate),
-                "error": None,
+
+            raw_waypoint = spec["raw_waypoint"]
+            attempt = {
+                "pass": spec["pass"],
+                "side": side,
+                "position_fraction": round(spec["position_fraction"], 4),
+                "fraction": spec["fraction"],
+                "offset_m": round(spec["offset_m"], 1),
+                "raw_waypoint": {
+                    "lat": round(raw_waypoint[0], 6),
+                    "lon": round(raw_waypoint[1], 6),
+                },
+                "waypoint": None,
+                "snap_name": None,
+                "snapped_distance_m": None,
+                "status": "accepted",
+                "duration_ratio": None,
+                "duration_limit": spec["duration_limit"],
+                "overlap": None,
+                "spur_ratio": None,
+                "reused": False,
             }
 
-        duration = float(candidate.get("duration_seconds") or 0)
-        duration_ratio = duration / direct_duration if direct_duration else 0
-        attempt["duration_ratio"] = round(duration_ratio, 4)
-        if duration_ratio > spec["duration_limit"]:
-            attempt["status"] = "too_long"
-            attempts.append(attempt)
-            continue
+            if snap_result is None:
+                attempt["status"] = "snap_failed"
+                attempts.append(attempt)
+                continue
 
-        spur_ratio = waypoint_spur_ratio(candidate, waypoint)
-        attempt["spur_ratio"] = round(spur_ratio, 4)
-        if spur_ratio >= 0.5:
-            attempt["status"] = "spur"
-            attempts.append(attempt)
-            continue
+            waypoint = (float(snap_result["lat"]), float(snap_result["lon"]))
+            attempt["waypoint"] = {
+                "lat": round(waypoint[0], 6),
+                "lon": round(waypoint[1], 6),
+            }
+            attempt["snap_name"] = snap_result.get("name")
+            attempt["snapped_distance_m"] = snap_result.get("snapped_distance_m")
+            key = (round(waypoint[0], 6), round(waypoint[1], 6))
 
-        candidate_points = _geometry_points(candidate["geometry"])
-        overlaps = {}
-        for existing in routes:
-            overlaps[existing["id"]] = symmetric_overlap(
-                candidate_points, _geometry_points(existing["geometry"])
-            )
-        worst_overlap = max(overlaps.values(), default=0.0)
-        attempt["overlap"] = round(worst_overlap, 4)
-        if worst_overlap >= OVERLAP_LIMIT:
-            attempt["status"] = "overlap"
-            attempts.append(attempt)
-            continue
+            pending = pending_outcomes.pop(local_index, None)
+            if pending is not None:
+                exception = pending.get("exception")
+                if exception is not None and pending.get("error") is None:
+                    raise exception
+                if pending.get("error") is not None:
+                    fetched_routes[key] = {"route": None, "error": "no_route"}
+                    attempt["status"] = "no_route"
+                    attempts.append(attempt)
+                    continue
+                candidate = pending["route"]
+                fetched_routes[key] = {
+                    "route": copy.deepcopy(candidate),
+                    "error": None,
+                }
+            elif key in fetched_routes:
+                cached = fetched_routes[key]
+                attempt["reused"] = True
+                if cached.get("error") is not None:
+                    attempt["status"] = cached["error"]
+                    attempts.append(attempt)
+                    continue
+                candidate = copy.deepcopy(cached["route"])
+            else:
+                if not allow_new_calls:
+                    continue
+                if (
+                    direction_attempts >= max_direction_attempts
+                    or calls_used >= MAX_ORS_CALLS_PER_REQUEST
+                ):
+                    continue
+                direction_attempts += 1
+                calls_used += 1
+                try:
+                    candidate = client.directions_via(
+                        [origin_point, waypoint, destination_point_value], load_lbs
+                    )
+                except (OrsNoRoute, OrsBadRequest, OrsInputError):
+                    fetched_routes[key] = {"route": None, "error": "no_route"}
+                    attempt["status"] = "no_route"
+                    attempts.append(attempt)
+                    continue
+                except OrsError:
+                    raise
+                fetched_routes[key] = {
+                    "route": copy.deepcopy(candidate),
+                    "error": None,
+                }
 
-        route_id = "B" if side == "left" else "C"
-        if spec["longer_alternative"]:
-            label = (
-                "Longer left alternative"
-                if side == "left"
-                else "Longer right alternative"
-            )
-        else:
-            label = "Left alternative" if side == "left" else "Right alternative"
-        candidate = _route_base(candidate, route_id, label)
-        candidate["side"] = side
-        candidate["waypoint"] = {
-            "lat": round(waypoint[0], 6),
-            "lon": round(waypoint[1], 6),
-        }
-        candidate["offset"] = {
-            "fraction": spec["fraction"],
-            "meters": round(spec["offset_m"], 1),
-        }
-        candidate["snap"] = {
-            "name": snap_result.get("name"),
-            "distance_m": snap_result.get("snapped_distance_m"),
-        }
-        candidate["position_fraction"] = round(spec["position_fraction"], 4)
-        candidate["longer_alternative"] = bool(spec["longer_alternative"])
-        candidate["attempt_pass"] = spec["pass"]
-        candidate["duration_ratio"] = round(duration_ratio, 4)
-        candidate["overlap"]["with"] = {
-            route_id: round(value, 4) for route_id, value in overlaps.items()
-        }
-        candidate["overlap"]["max"] = round(worst_overlap, 4)
-        candidate["overlap_ratio"] = round(worst_overlap, 4)
-        routes.append(candidate)
-        accepted[side] = candidate
-        attempt["status"] = "accepted"
-        attempts.append(attempt)
+            duration = float(candidate.get("duration_seconds") or 0)
+            duration_ratio = duration / direct_duration if direct_duration else 0
+            attempt["duration_ratio"] = round(duration_ratio, 4)
+            if duration_ratio > spec["duration_limit"]:
+                attempt["status"] = "too_long"
+                attempts.append(attempt)
+                continue
+
+            spur_ratio = waypoint_spur_ratio(candidate, waypoint)
+            attempt["spur_ratio"] = round(spur_ratio, 4)
+            if spur_ratio >= 0.5:
+                attempt["status"] = "spur"
+                attempts.append(attempt)
+                continue
+
+            candidate_points = _geometry_points(candidate["geometry"])
+            overlaps = {}
+            for existing in routes:
+                overlaps[existing["id"]] = symmetric_overlap(
+                    candidate_points, _geometry_points(existing["geometry"])
+                )
+            worst_overlap = max(overlaps.values(), default=0.0)
+            attempt["overlap"] = round(worst_overlap, 4)
+            if worst_overlap >= OVERLAP_LIMIT:
+                attempt["status"] = "overlap"
+                attempts.append(attempt)
+                continue
+
+            route_id = "B" if side == "left" else "C"
+            if spec["longer_alternative"]:
+                label = (
+                    "Longer left alternative"
+                    if side == "left"
+                    else "Longer right alternative"
+                )
+            else:
+                label = "Left alternative" if side == "left" else "Right alternative"
+            candidate = _route_base(candidate, route_id, label)
+            candidate["side"] = side
+            candidate["waypoint"] = {
+                "lat": round(waypoint[0], 6),
+                "lon": round(waypoint[1], 6),
+            }
+            candidate["offset"] = {
+                "fraction": spec["fraction"],
+                "meters": round(spec["offset_m"], 1),
+            }
+            candidate["snap"] = {
+                "name": snap_result.get("name"),
+                "distance_m": snap_result.get("snapped_distance_m"),
+            }
+            candidate["position_fraction"] = round(spec["position_fraction"], 4)
+            candidate["longer_alternative"] = bool(spec["longer_alternative"])
+            candidate["attempt_pass"] = spec["pass"]
+            candidate["duration_ratio"] = round(duration_ratio, 4)
+            candidate["overlap"]["with"] = {
+                route_id: round(value, 4) for route_id, value in overlaps.items()
+            }
+            candidate["overlap"]["max"] = round(worst_overlap, 4)
+            candidate["overlap_ratio"] = round(worst_overlap, 4)
+            routes.append(candidate)
+            accepted[side] = candidate
+            attempt["status"] = "accepted"
+            attempts.append(attempt)
+            if accepted["left"] is not None and accepted["right"] is not None:
+                break
+
+        index = round_end
         if accepted["left"] is not None and accepted["right"] is not None:
             break
 

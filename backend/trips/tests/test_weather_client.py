@@ -64,15 +64,22 @@ class FakeSession:
 
 
 def make_client(
-    responses: list[object] | None = None, *, cache_ttl_seconds: int = 1800
+    responses: list[object] | None = None,
+    *,
+    cache_ttl_seconds: int = 1800,
+    max_attempts: int = 1,
+    max_retry_wait_seconds: float = 15.0,
+    sleeps: list[float] | None = None,
 ) -> tuple[WeatherClient, FakeSession]:
     session = FakeSession(responses or [])
+    sleep_log = sleeps if sleeps is not None else []
     client = WeatherClient(
         base_url=TEST_BASE_URL,
         session=session,
-        sleep=lambda seconds: None,
-        max_attempts=1,
+        sleep=sleep_log.append,
+        max_attempts=max_attempts,
         cache_ttl_seconds=cache_ttl_seconds,
+        max_retry_wait_seconds=max_retry_wait_seconds,
     )
     return client, session
 
@@ -134,8 +141,8 @@ class WeatherClientTests(SimpleTestCase):
         self.assertEqual(points[1].hours[1].rain_inches, None)
         self.assertEqual(len(session.calls), 1)
         params = session.calls[0]["params"]
-        self.assertEqual(params["latitude"], "47.6062,45.5231")
-        self.assertEqual(params["longitude"], "-122.3321,-122.6765")
+        self.assertEqual(params["latitude"], "47.61,45.52")
+        self.assertEqual(params["longitude"], "-122.33,-122.68")
         self.assertEqual(params["hourly"], "wind_speed_10m,rain,showers,snowfall")
         self.assertEqual(params["wind_speed_unit"], "mph")
         self.assertEqual(params["precipitation_unit"], "inch")
@@ -242,7 +249,7 @@ class WeatherClientTests(SimpleTestCase):
         self.assertEqual(len(session.calls), 1)
 
     def test_fetch_chunks_many_coordinates_into_multiple_requests(self):
-        coordinates = [(47.6 + i * 0.001, -122.3 + i * 0.001) for i in range(5)]
+        coordinates = [(47.6 + i * 0.1, -122.3 + i * 0.1) for i in range(5)]
         single = location_payload(
             47.6, -122.3, ["2026-12-16T13:00"], [5.2], [0.0], [0.0], [0.0]
         )
@@ -256,8 +263,48 @@ class WeatherClientTests(SimpleTestCase):
         latitudes = {
             call["params"]["latitude"] for call in session.calls
         }
-        expected = {str(lat) for lat, _ in coordinates}
+        expected = {str(round(lat, 2)) for lat, _ in coordinates}
         self.assertEqual(latitudes, expected)
+
+    def test_cache_is_keyed_by_rounded_coordinates_across_requests(self):
+        payload = [
+            location_payload(
+                47.59, -122.32, ["2026-12-16T13:00"], [5.2], [0.0], [0.0], [0.0]
+            )
+        ]
+        client, session = make_client([payload])
+
+        first = client.fetch_hourly([SEATTLE], forecast_hours=1)
+        # Rounding to 2 decimals maps both points to the same grid cell.
+        nearby = (47.607, -122.329)
+        second = client.fetch_hourly([nearby], forecast_hours=1)
+
+        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(first[0].hours[0].wind_speed_mph, 5.2)
+        self.assertEqual(second[0].hours[0].wind_speed_mph, 5.2)
+
+    def test_fetch_reuses_cached_point_inside_multi_coordinate_request(self):
+        payload_a = [
+            location_payload(
+                47.59, -122.32, ["2026-12-16T13:00"], [5.2], [0.0], [0.0], [0.0]
+            )
+        ]
+        payload_b = [
+            location_payload(
+                45.52, -122.68, ["2026-12-16T13:00"], [7.4], [0.0], [0.0], [0.0]
+            )
+        ]
+        client, session = make_client([payload_a, payload_b])
+
+        client.fetch_hourly([SEATTLE], forecast_hours=1)
+        both = client.fetch_hourly([SEATTLE, PORTLAND], forecast_hours=1)
+
+        self.assertEqual(len(both), 2)
+        self.assertEqual(both[1].hours[0].wind_speed_mph, 7.4)
+        self.assertEqual(len(session.calls), 2)
+        second_params = session.calls[1]["params"]
+        self.assertEqual(second_params["latitude"], "45.52")
+        self.assertEqual(second_params["longitude"], "-122.68")
 
     def test_fetch_with_forecast_window_sends_range_and_keys_cache_by_range(self):
         payload_a = [
@@ -489,6 +536,126 @@ class WeatherClientTests(SimpleTestCase):
 
         self.assertEqual(ctx.exception.retry_after, 10)
         self.assertEqual(len(session.calls), 1)
+
+    def test_per_minute_limit_retries_respecting_retry_after(self):
+        rate_limited = FakeResponse(
+            status_code=429,
+            payload={
+                "error": True,
+                "reason": "Minutely API request limit exceeded. Please try again in 60 seconds.",
+            },
+            headers={"Retry-After": "2"},
+        )
+        success = location_payload(
+            47.59, -122.32, ["2026-12-16T13:00"], [5.2], [0.0], [0.0], [0.0]
+        )
+        sleeps: list[float] = []
+        client, session = make_client(
+            [rate_limited, success],
+            max_attempts=3,
+            sleeps=sleeps,
+        )
+
+        points = client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0].hours[0].wind_speed_mph, 5.2)
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(sleeps, [2.0])
+
+    def test_per_minute_limit_uses_delay_from_reason_without_header(self):
+        rate_limited = FakeResponse(
+            status_code=429,
+            payload={
+                "error": True,
+                "reason": "Minutely API request limit exceeded. Please try again in 3 seconds.",
+            },
+        )
+        success = location_payload(
+            47.59, -122.32, ["2026-12-16T13:00"], [5.2], [0.0], [0.0], [0.0]
+        )
+        sleeps: list[float] = []
+        client, session = make_client(
+            [rate_limited, success],
+            max_attempts=2,
+            sleeps=sleeps,
+        )
+
+        client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(sleeps, [3.0])
+
+    def test_per_minute_limit_identified_by_window_header(self):
+        rate_limited = FakeResponse(
+            status_code=429,
+            payload={},
+            headers={"Retry-After": "1", "X-RateLimit-Window": "60"},
+        )
+        success = location_payload(
+            47.59, -122.32, ["2026-12-16T13:00"], [5.2], [0.0], [0.0], [0.0]
+        )
+        sleeps: list[float] = []
+        client, session = make_client(
+            [rate_limited, success],
+            max_attempts=2,
+            sleeps=sleeps,
+        )
+
+        client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(sleeps, [1.0])
+
+    def test_per_minute_limit_does_not_retry_when_wait_exceeds_budget(self):
+        rate_limited = FakeResponse(
+            status_code=429,
+            payload={
+                "error": True,
+                "reason": "Minutely API request limit exceeded. Please try again in 60 seconds.",
+            },
+            headers={"Retry-After": "30"},
+        )
+        sleeps: list[float] = []
+        client, session = make_client(
+            [rate_limited],
+            max_attempts=3,
+            max_retry_wait_seconds=10.0,
+            sleeps=sleeps,
+        )
+
+        with self.assertRaises(WeatherRateLimited) as ctx:
+            client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        self.assertEqual(ctx.exception.retry_after, 30)
+        self.assertEqual(ctx.exception.limit_kind, "per_minute")
+        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(sleeps, [])
+
+    def test_daily_limit_is_not_retried(self):
+        rate_limited = FakeResponse(
+            status_code=429,
+            payload={
+                "error": True,
+                "reason": "Daily API request limit exceeded. Please try again tomorrow.",
+            },
+            headers={"Retry-After": "3600"},
+        )
+        sleeps: list[float] = []
+        client, session = make_client(
+            [rate_limited],
+            max_attempts=3,
+            sleeps=sleeps,
+        )
+
+        with self.assertRaises(WeatherRateLimited) as ctx:
+            client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        self.assertEqual(ctx.exception.limit_kind, "daily")
+        self.assertEqual(ctx.exception.retry_after, 3600)
+        self.assertIn("daily", ctx.exception.message.lower())
+        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(sleeps, [])
 
     def test_bad_json_raises_invalid_response(self):
         client, session = make_client([FakeResponse(status_code=200, invalid_json=True)])

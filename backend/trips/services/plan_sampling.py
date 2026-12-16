@@ -37,8 +37,9 @@ HEATMAP_ALONG_SPACING_MILES = 25.0
 # Positive lateral values are to the left of the route's travel direction.
 HEATMAP_LATERAL_BANDS_MILES = (0.0, 12.5, -12.5, 25.0, -25.0)
 HEATMAP_DEDUPE_MILES = 2.0
-HEATMAP_MAX_POINTS = 150
+HEATMAP_MAX_POINTS = 80
 HEATMAP_HOUR_OFFSETS = tuple(range(0, 49))  # departure + 0..48 inclusive
+WEATHER_POINT_REUSE_RADIUS_MILES = 5.0
 WEATHER_KEYS = ("wind_speed_mph", "rain_inches", "snowfall_inches")
 
 
@@ -362,6 +363,60 @@ def build_route_checkpoints(
     }
 
 
+class _NearbyWeatherPointRegistry:
+    """Register weather lookup points, reusing a nearby existing point."""
+
+    def __init__(self, threshold_m: float) -> None:
+        self.threshold_m = max(0.0, float(threshold_m))
+        self.points: list[tuple[float, float]] = []
+        self._exact: dict[tuple[float, float], int] = {}
+        self._cells: dict[tuple[int, int], list[int]] = {}
+        if self.threshold_m > 0:
+            self.latitude_cell = self.threshold_m / 111_320
+        else:
+            self.latitude_cell = 0.0
+
+    def _keys(self, point: tuple[float, float]) -> tuple[int, int]:
+        latitude, longitude = point
+        latitude_key = math.floor(latitude / self.latitude_cell)
+        longitude_cell = self.latitude_cell / max(
+            math.cos(math.radians(latitude)), 0.2
+        )
+        longitude_key = math.floor(longitude / longitude_cell)
+        return latitude_key, longitude_key
+
+    def register(self, latitude: float, longitude: float) -> int:
+        point = (float(latitude), float(longitude))
+        if self.threshold_m <= 0:
+            existing = self._exact.get(point)
+            if existing is not None:
+                return existing
+            index = len(self.points)
+            self.points.append(point)
+            self._exact[point] = index
+            return index
+
+        latitude_key, longitude_key = self._keys(point)
+        best_index: int | None = None
+        best_distance = float("inf")
+        for lat_offset in (-1, 0, 1):
+            for lon_offset in (-1, 0, 1):
+                for index in self._cells.get(
+                    (latitude_key + lat_offset, longitude_key + lon_offset), []
+                ):
+                    distance = haversine_m(point, self.points[index])
+                    if distance <= self.threshold_m and distance < best_distance:
+                        best_index = index
+                        best_distance = distance
+        if best_index is not None:
+            return best_index
+
+        index = len(self.points)
+        self.points.append(point)
+        self._cells.setdefault((latitude_key, longitude_key), []).append(index)
+        return index
+
+
 class _UniquePointGrid:
     """Spatial deduplicator that remembers every route touching a point."""
 
@@ -506,6 +561,8 @@ def _new_weather_client() -> WeatherClient:
         max_attempts=settings.WEATHER_MAX_ATTEMPTS,
         cache_ttl_seconds=settings.WEATHER_CACHE_TTL_SECONDS,
         max_coordinates_per_request=settings.WEATHER_MAX_COORDINATES_PER_REQUEST,
+        coordinate_decimals=settings.WEATHER_COORDINATE_DECIMALS,
+        max_retry_wait_seconds=settings.WEATHER_MAX_RETRY_WAIT_SECONDS,
     )
 
 
@@ -554,17 +611,22 @@ def build_plan_samples(
     )
     heatmap_base = build_heatmap_points(routes)
 
-    coordinates: list[tuple[float, float]] = []
-    coordinate_indices: dict[tuple[float, float], int] = {}
+    reuse_radius_miles = max(
+        0.0,
+        float(
+            getattr(
+                settings,
+                "WEATHER_REUSE_RADIUS_MILES",
+                WEATHER_POINT_REUSE_RADIUS_MILES,
+            )
+        ),
+    )
+    registry = _NearbyWeatherPointRegistry(
+        reuse_radius_miles * METERS_PER_MILE
+    )
 
     def register(latitude: float, longitude: float) -> int:
-        key = (float(latitude), float(longitude))
-        index = coordinate_indices.get(key)
-        if index is None:
-            index = len(coordinates)
-            coordinate_indices[key] = index
-            coordinates.append(key)
-        return index
+        return registry.register(latitude, longitude)
 
     checkpoint_weather_indices: list[list[int]] = []
     for item in route_checkpoint_data:
@@ -576,6 +638,7 @@ def build_plan_samples(
     heatmap_weather_indices = [
         register(point["latitude"], point["longitude"]) for point in heatmap_base
     ]
+    coordinates = list(registry.points)
 
     active_weather = weather_client or _new_weather_client()
     weather_points: list[WeatherPoint] = active_weather.fetch_hourly(

@@ -9,6 +9,7 @@ from django.test import SimpleTestCase
 from trips.services.ors import METERS_PER_MILE
 from trips.services.plan_sampling import (
     HEATMAP_MAX_POINTS,
+    WEATHER_POINT_REUSE_RADIUS_MILES,
     PlanInputError,
     build_heatmap_points,
     build_plan_samples,
@@ -330,13 +331,13 @@ class HeatmapGeometryTests(SimpleTestCase):
                 )
                 self.assertGreater(distance_miles, 2.0)
 
-    def test_heatmap_cap_is_150_and_selection_is_deterministic(self):
+    def test_heatmap_cap_is_80_and_selection_is_deterministic(self):
         route = make_route("A", 2000.0)
         first = build_heatmap_points([route])
         second = build_heatmap_points([route])
 
         self.assertEqual(len(first), HEATMAP_MAX_POINTS)
-        self.assertEqual(len(first), 150)
+        self.assertEqual(len(first), 80)
         self.assertEqual(first, second)
         self.assertTrue(all(point["route_ids"] == ["A"] for point in first))
 
@@ -395,13 +396,19 @@ class PlanSampleWeatherTests(SimpleTestCase):
         self.assertEqual(result["routes"][0]["route_id"], "A")
         self.assertEqual(result["routes"][1]["route_id"], "B")
 
+        reuse_limit_m = WEATHER_POINT_REUSE_RADIUS_MILES * METERS_PER_MILE + 1e-6
         fetched_coordinate_set = set(coordinates)
         for route in result["routes"]:
             for checkpoint in route["checkpoints"]:
-                self.assertIn(
-                    (checkpoint["latitude"], checkpoint["longitude"]),
-                    fetched_coordinate_set,
+                checkpoint_point = (
+                    checkpoint["latitude"],
+                    checkpoint["longitude"],
                 )
+                nearest_fetched_m = min(
+                    haversine_m(checkpoint_point, fetched)
+                    for fetched in fetched_coordinate_set
+                )
+                self.assertLessEqual(nearest_fetched_m, reuse_limit_m)
                 self.assertEqual(
                     set(checkpoint["weather"]),
                     {"wind_speed_mph", "rain_inches", "snowfall_inches"},
@@ -414,9 +421,12 @@ class PlanSampleWeatherTests(SimpleTestCase):
         self.assertLessEqual(len(heatmap_points), HEATMAP_MAX_POINTS)
         self.assertGreater(len(heatmap_points), 0)
         for point in heatmap_points:
-            self.assertIn(
-                (point["latitude"], point["longitude"]), fetched_coordinate_set
+            point_coordinates = (point["latitude"], point["longitude"])
+            nearest_fetched_m = min(
+                haversine_m(point_coordinates, fetched)
+                for fetched in fetched_coordinate_set
             )
+            self.assertLessEqual(nearest_fetched_m, reuse_limit_m)
             self.assertEqual(len(point["hourly"]), 49)
             self.assertEqual(
                 [hour["offset_hours"] for hour in point["hourly"]],
@@ -467,6 +477,47 @@ class PlanSampleWeatherTests(SimpleTestCase):
         window = fake_weather.fetch_calls[0]["forecast_window"]
         self.assertEqual(window.end_hour, expected_last_eta)
         self.assertEqual(window.required_end, expected_last_eta)
+
+    def test_plan_samples_reuse_nearby_weather_coordinates(self):
+        route_a = make_route("A", 60.0, duration_seconds=3600.0)
+        route_b = shift_route_east(route_a, 3.0)
+        route_b["id"] = "B"
+        departure = utc(2026, 12, 19, 13)
+        fake_weather = FakeWeatherClient()
+
+        result = build_plan_samples(
+            [route_a, route_b],
+            departure,
+            25,
+            weather_client=fake_weather,
+            now=utc(2026, 12, 16, 13),
+        )
+
+        self.assertEqual(len(fake_weather.fetch_calls), 1)
+        coordinates = fake_weather.fetch_calls[0]["coordinates"]
+        total_points = sum(
+            route["checkpoint_count"] for route in result["routes"]
+        ) + result["heatmap_point_count"]
+        self.assertLess(len(coordinates), total_points)
+        self.assertEqual(len(coordinates), len(set(coordinates)))
+
+        # Every checkpoint and heatmap coordinate maps to a fetched weather
+        # point no farther away than the configured reuse radius.
+        fetched_points = list(coordinates)
+        reuse_limit_m = WEATHER_POINT_REUSE_RADIUS_MILES * METERS_PER_MILE + 1e-6
+        for route in result["routes"]:
+            for checkpoint in route["checkpoints"]:
+                point = (checkpoint["latitude"], checkpoint["longitude"])
+                self.assertLessEqual(
+                    min(haversine_m(point, fetched) for fetched in fetched_points),
+                    reuse_limit_m,
+                )
+        for point in result["heatmap_points"]:
+            coordinate = (point["latitude"], point["longitude"])
+            self.assertLessEqual(
+                min(haversine_m(coordinate, fetched) for fetched in fetched_points),
+                reuse_limit_m,
+            )
 
     def test_plan_samples_reject_departure_beyond_forecast_limit_before_fetch(self):
         route = make_route("A", 60.0)

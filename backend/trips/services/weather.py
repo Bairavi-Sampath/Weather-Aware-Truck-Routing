@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -28,6 +29,8 @@ RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 OPEN_METEO_MAX_FORECAST_DAYS = 16
 OPEN_METEO_MAX_FORECAST_HOURS = OPEN_METEO_MAX_FORECAST_DAYS * 24  # 384
 WEATHER_HORIZON_HOURS = 48
+DEFAULT_COORDINATE_DECIMALS = 2
+DEFAULT_MAX_RETRY_WAIT_SECONDS = 15.0
 
 # Preceding-hour totals refer to the hour ending at the requested timestamp.
 # Wind is sampled at the nearest hour.
@@ -56,6 +59,16 @@ class WeatherRateLimited(WeatherError):
     code = "weather_rate_limited"
     http_status = 429
     default_message = "The weather service rate limit was reached. Try again shortly."
+
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        retry_after: int | None = None,
+        limit_kind: str = "unknown",
+    ) -> None:
+        self.limit_kind = limit_kind
+        super().__init__(message, retry_after=retry_after)
 
 
 class WeatherTimeout(WeatherError):
@@ -225,8 +238,23 @@ def _normalize_window(window: ForecastWindow) -> tuple[datetime, datetime, int]:
     return start_hour, end_hour, hours
 
 
-def _cache_key(
-    coordinates: Sequence[tuple[float, float]],
+def _round_coordinate(
+    latitude: float, longitude: float, decimals: int
+) -> tuple[float, float]:
+    """Round a coordinate to a stable weather-cache grid cell."""
+
+    rounded_latitude = round(float(latitude), decimals)
+    rounded_longitude = round(float(longitude), decimals)
+    # Avoid separate -0.0 and 0.0 cache entries.
+    if rounded_latitude == 0:
+        rounded_latitude = 0.0
+    if rounded_longitude == 0:
+        rounded_longitude = 0.0
+    return rounded_latitude, rounded_longitude
+
+
+def _point_cache_key(
+    coordinate: tuple[float, float],
     forecast_hours: int,
     *,
     forecast_start: datetime | None = None,
@@ -234,7 +262,7 @@ def _cache_key(
 ) -> str:
     payload = json.dumps(
         {
-            "version": 2,
+            "version": 3,
             "forecast_hours": forecast_hours,
             "forecast_start": (
                 forecast_start.isoformat() if forecast_start is not None else None
@@ -242,13 +270,43 @@ def _cache_key(
             "forecast_end": (
                 forecast_end.isoformat() if forecast_end is not None else None
             ),
-            "coordinates": [tuple(map(float, point)) for point in coordinates],
+            "coordinate": [float(coordinate[0]), float(coordinate[1])],
         },
         sort_keys=True,
         separators=(",", ":"),
     )
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    return f"weatherroute:weather:v2:{digest}"
+    return f"weatherroute:weather:v3:point:{digest}"
+
+
+@dataclass(frozen=True)
+class _RateLimitInfo:
+    limit_kind: str
+    retry_after: int | None
+    delay_seconds: float | None
+    retryable: bool
+    reason: str | None
+
+
+def _retry_seconds_from_text(text: str | None) -> float | None:
+    if not text:
+        return None
+    match = re.search(
+        r"try again in\s+(\d+(?:\.\d+)?)\s*(second|minute|hour|day)s?",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2).lower()
+    multiplier = {
+        "second": 1.0,
+        "minute": 60.0,
+        "hour": 3600.0,
+        "day": 86400.0,
+    }[unit]
+    return value * multiplier
 
 
 class WeatherClient:
@@ -262,6 +320,8 @@ class WeatherClient:
         max_attempts: int = 3,
         cache_ttl_seconds: int | None = None,
         max_coordinates_per_request: int = 50,
+        coordinate_decimals: int | None = None,
+        max_retry_wait_seconds: float | None = None,
     ) -> None:
         self._base_url = (base_url or WEATHER_BASE_URL).rstrip("/")
         self._timeout = timeout
@@ -274,6 +334,30 @@ class WeatherClient:
             else getattr(settings, "WEATHER_CACHE_TTL_SECONDS", 1800)
         )
         self._max_coordinates_per_request = max(1, int(max_coordinates_per_request))
+        self._coordinate_decimals = max(
+            0,
+            int(
+                coordinate_decimals
+                if coordinate_decimals is not None
+                else getattr(
+                    settings,
+                    "WEATHER_COORDINATE_DECIMALS",
+                    DEFAULT_COORDINATE_DECIMALS,
+                )
+            ),
+        )
+        self._max_retry_wait_seconds = max(
+            0.0,
+            float(
+                max_retry_wait_seconds
+                if max_retry_wait_seconds is not None
+                else getattr(
+                    settings,
+                    "WEATHER_MAX_RETRY_WAIT_SECONDS",
+                    DEFAULT_MAX_RETRY_WAIT_SECONDS,
+                )
+            ),
+        )
 
     # ------------------------------------------------------------------ fetch
 
@@ -317,30 +401,46 @@ class WeatherClient:
                     f"({OPEN_METEO_MAX_FORECAST_DAYS} days)."
                 )
 
-        cache_key = _cache_key(
-            points,
-            hours,
-            forecast_start=start_hour,
-            forecast_end=end_hour,
-        )
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return [self._deserialize_point(entry) for entry in cached]
-
-        results: list[WeatherPoint] = []
-        for chunk in self._chunks(points, self._max_coordinates_per_request):
-            results.extend(
-                self._fetch_chunk(
-                    chunk,
-                    hours,
-                    start_hour=start_hour,
-                    end_hour=end_hour,
-                )
+        # Cache and request weather per rounded coordinate. Nearby points across
+        # routes or requests share the same entry and are fetched only once.
+        rounded_points = [
+            _round_coordinate(latitude, longitude, self._coordinate_decimals)
+            for latitude, longitude in points
+        ]
+        unique_points = list(dict.fromkeys(rounded_points))
+        point_keys = {
+            point: _point_cache_key(
+                point,
+                hours,
+                forecast_start=start_hour,
+                forecast_end=end_hour,
             )
+            for point in unique_points
+        }
+        cached_entries = cache.get_many(list(point_keys.values()))
+        cached_by_point: dict[tuple[float, float], WeatherPoint] = {}
+        for point in unique_points:
+            cached_entry = cached_entries.get(point_keys[point])
+            if cached_entry is not None:
+                cached_by_point[point] = self._deserialize_point(cached_entry)
 
-        serializable = [self._serialize_point(point) for point in results]
-        cache.set(cache_key, serializable, timeout=self._cache_ttl_seconds)
-        return results
+        missing_points = [point for point in unique_points if point not in cached_by_point]
+        for chunk in self._chunks(missing_points, self._max_coordinates_per_request):
+            chunk_points = self._fetch_chunk(
+                chunk,
+                hours,
+                start_hour=start_hour,
+                end_hour=end_hour,
+            )
+            for point, weather_point in zip(chunk, chunk_points):
+                cached_by_point[point] = weather_point
+                cache.set(
+                    point_keys[point],
+                    self._serialize_point(weather_point),
+                    timeout=self._cache_ttl_seconds,
+                )
+
+        return [cached_by_point[point] for point in rounded_points]
 
     def _default_forecast_hours(self) -> int:
         return int(getattr(settings, "WEATHER_DEFAULT_FORECAST_HOURS", 48))
@@ -504,6 +604,7 @@ class WeatherClient:
     ) -> dict[str, Any]:
         url = self._base_url
         last_error: Exception | None = None
+        retry_budget = self._max_retry_wait_seconds
         for attempt in range(1, self._max_attempts + 1):
             try:
                 response = self._session.request(
@@ -525,6 +626,19 @@ class WeatherClient:
                     raise WeatherUnavailable() from exc
                 self._sleep(self._retry_delay(attempt, None))
                 continue
+
+            if response.status_code == 429:
+                rate_limit = self._rate_limit_info(response)
+                if rate_limit.retryable and attempt < self._max_attempts:
+                    delay = rate_limit.delay_seconds
+                    if delay is None:
+                        delay = self._retry_delay(attempt, None)
+                    delay = max(0.0, float(delay))
+                    if delay <= retry_budget:
+                        self._sleep(delay)
+                        retry_budget -= delay
+                        continue
+                raise self._rate_limit_error(rate_limit)
 
             if response.status_code in RETRYABLE_STATUS_CODES and attempt < self._max_attempts:
                 retry_after = self._retry_after_seconds(response.headers)
@@ -551,6 +665,25 @@ class WeatherClient:
             return None
 
     @staticmethod
+    def _reset_after_seconds(headers: Mapping[str, Any] | None) -> float | None:
+        if not headers:
+            return None
+        raw_value = headers.get("X-RateLimit-Reset") or headers.get(
+            "x-ratelimit-reset"
+        )
+        if raw_value is None:
+            return None
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(value):
+            return None
+        if value > 1_000_000_000:
+            return max(0.0, value - time.time())
+        return max(0.0, value)
+
+    @staticmethod
     def _retry_delay(attempt: int, retry_after: float | None) -> float:
         if retry_after is not None:
             return min(retry_after, 5.0)
@@ -564,6 +697,88 @@ class WeatherClient:
             raise WeatherInvalidResponse() from exc
         return payload
 
+    @staticmethod
+    def _response_reason(response: Any) -> str | None:
+        try:
+            payload = response.json()
+        except Exception:
+            return None
+        if not isinstance(payload, Mapping):
+            return None
+        for key in ("reason", "message", "error"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+            if isinstance(value, Mapping):
+                nested = value.get("reason") or value.get("message")
+                if isinstance(nested, str) and nested.strip():
+                    return nested.strip()
+        return None
+
+    @classmethod
+    def _rate_limit_info(cls, response: Any) -> _RateLimitInfo:
+        headers = getattr(response, "headers", None) or {}
+        reason = cls._response_reason(response)
+        text = (reason or "").lower()
+        window = str(
+            headers.get("X-RateLimit-Window")
+            or headers.get("x-ratelimit-window")
+            or ""
+        ).strip()
+
+        if "daily" in text or "per day" in text or "day limit" in text or "tomorrow" in text:
+            limit_kind = "daily"
+        elif "hour" in text:
+            limit_kind = "hourly"
+        elif "minut" in text or window == "60":
+            limit_kind = "per_minute"
+        else:
+            limit_kind = "unknown"
+
+        header_delay = cls._retry_after_seconds(headers)
+        reason_delay = _retry_seconds_from_text(reason)
+        reset_delay = cls._reset_after_seconds(headers)
+        if header_delay is not None:
+            delay = header_delay
+        elif reset_delay is not None:
+            delay = reset_delay
+        else:
+            delay = reason_delay
+
+        retry_after = (
+            int(math.ceil(delay)) if delay is not None and math.isfinite(delay) else None
+        )
+        return _RateLimitInfo(
+            limit_kind=limit_kind,
+            retry_after=retry_after,
+            delay_seconds=delay,
+            # Only a per-minute limit is worth a brief in-request retry. Daily
+            # and hourly limits are surfaced immediately.
+            retryable=limit_kind == "per_minute",
+            reason=reason,
+        )
+
+    @staticmethod
+    def _rate_limit_error(info: _RateLimitInfo) -> WeatherRateLimited:
+        if info.limit_kind == "daily":
+            message = (
+                "The weather service daily request limit was reached. Try again "
+                "after the daily quota resets."
+            )
+        elif info.limit_kind == "hourly":
+            message = (
+                "The weather service hourly request limit was reached. Try again later."
+            )
+        elif info.limit_kind == "per_minute":
+            message = "The weather service rate limit was reached. Try again shortly."
+        else:
+            message = None
+        return WeatherRateLimited(
+            message,
+            retry_after=info.retry_after,
+            limit_kind=info.limit_kind,
+        )
+
     @classmethod
     def _error_from_response(cls, response: Any, kind: str) -> WeatherError:
         status = response.status_code
@@ -575,9 +790,7 @@ class WeatherClient:
                 retry_after=int(retry_after) if retry_after is not None else None,
             )
         if status == 429:
-            return WeatherRateLimited(
-                retry_after=int(retry_after) if retry_after is not None else None
-            )
+            return cls._rate_limit_error(cls._rate_limit_info(response))
         if status == 400:
             return WeatherInputError("The weather service rejected the request.")
         if status >= 500:

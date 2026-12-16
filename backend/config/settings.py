@@ -76,6 +76,9 @@ ORS_BASE_URL = (
 )
 ORS_TIMEOUT_SECONDS = float(os.getenv("ORS_TIMEOUT_SECONDS", "15"))
 ORS_MAX_ATTEMPTS = int(os.getenv("ORS_MAX_ATTEMPTS", "3"))
+# Independent candidate directions are fetched in small parallel batches while
+# staying within the 14-call per-request budget.
+ORS_MAX_CONCURRENCY = max(1, int(os.getenv("ORS_MAX_CONCURRENCY", "2")))
 
 # Route results are cached in-process to protect the free ORS quota. Render may
 # run more than one worker, so this is a best-effort cache rather than a store.
@@ -103,6 +106,17 @@ WEATHER_MAX_COORDINATES_PER_REQUEST = int(
 )
 WEATHER_DEFAULT_FORECAST_HOURS = int(
     os.getenv("WEATHER_DEFAULT_FORECAST_HOURS", "48")
+)
+# Per-point weather cache keys round coordinates to ~1 km and only retry a
+# per-minute Open-Meteo limit when Retry-After fits in a short wait budget.
+WEATHER_COORDINATE_DECIMALS = max(
+    0, int(os.getenv("WEATHER_COORDINATE_DECIMALS", "2"))
+)
+WEATHER_MAX_RETRY_WAIT_SECONDS = float(
+    os.getenv("WEATHER_MAX_RETRY_WAIT_SECONDS", "15")
+)
+WEATHER_REUSE_RADIUS_MILES = float(
+    os.getenv("WEATHER_REUSE_RADIUS_MILES", "5")
 )
 
 CORS_ALLOWED_ORIGINS = env_list(

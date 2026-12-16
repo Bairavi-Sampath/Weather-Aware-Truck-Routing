@@ -7,6 +7,7 @@ exception messages, or logs.
 from __future__ import annotations
 
 import math
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -178,9 +179,21 @@ class OrsClient:
         self._api_key = (api_key or "").strip()
         self._base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
         self._timeout = timeout
-        self._session = session or requests.Session()
+        # A requests.Session is not shared across threads. Keep injected test
+        # sessions as-is and lazily create one session per worker thread.
+        self._session = session
+        self._session_local = threading.local()
         self._sleep = sleep
         self._max_attempts = max(1, int(max_attempts))
+
+    def _request_session(self) -> requests.Session | Any:
+        if self._session is not None:
+            return self._session
+        session = getattr(self._session_local, "session", None)
+        if session is None:
+            session = requests.Session()
+            self._session_local.session = session
+        return session
 
     def geocode(self, query: str, *, limit: int = 5) -> list[dict[str, Any]]:
         text = (query or "").strip()
@@ -346,7 +359,7 @@ class OrsClient:
         url = f"{self._base_url}{path}"
         for attempt in range(1, self._max_attempts + 1):
             try:
-                response = self._session.request(
+                response = self._request_session().request(
                     method,
                     url,
                     headers=self._headers(),
