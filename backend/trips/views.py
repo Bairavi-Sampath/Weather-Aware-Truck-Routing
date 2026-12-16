@@ -7,6 +7,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from .services.ors import OrsClient, OrsError, OrsInputError, parse_lat_lon
+from .services.route_generator import generate_routes
 
 
 def get_ors_client() -> OrsClient:
@@ -107,3 +108,38 @@ def directions(request):
         return _error_response(error)
 
     return JsonResponse({"route": route})
+
+
+@csrf_exempt
+@require_POST
+def routes(request):
+    try:
+        payload = json.loads(request.body)
+    except (TypeError, ValueError, UnicodeDecodeError):
+        return JsonResponse(
+            {
+                "error": {
+                    "code": "invalid_json",
+                    "message": "Request body must be valid JSON.",
+                }
+            },
+            status=400,
+        )
+
+    if not isinstance(payload, dict):
+        return _error_response(
+            OrsInputError("Request body must be a JSON object.")
+        )
+
+    try:
+        origin = parse_lat_lon(payload.get("origin"), "origin")
+        destination = parse_lat_lon(payload.get("destination"), "destination")
+        result = generate_routes(
+            origin,
+            destination,
+            payload.get("load_lbs"),
+        )
+    except OrsError as error:
+        return _error_response(error)
+
+    return JsonResponse(result)

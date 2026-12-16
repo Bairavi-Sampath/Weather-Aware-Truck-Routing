@@ -75,6 +75,16 @@ ORS_BASE_URL = (
 ORS_TIMEOUT_SECONDS = float(os.getenv("ORS_TIMEOUT_SECONDS", "15"))
 ORS_MAX_ATTEMPTS = int(os.getenv("ORS_MAX_ATTEMPTS", "3"))
 
+# Route results are cached in-process to protect the free ORS quota. Render may
+# run more than one worker, so this is a best-effort cache rather than a store.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "weatherroute-routes",
+    }
+}
+ROUTE_CACHE_TTL_SECONDS = int(os.getenv("ROUTE_CACHE_TTL_SECONDS", "3600"))
+
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173",

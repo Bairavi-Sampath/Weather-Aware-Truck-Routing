@@ -193,3 +193,81 @@ class DirectionsViewTests(SimpleTestCase):
         response = self.client.get("/api/directions/")
 
         self.assertEqual(response.status_code, 405)
+
+
+class RoutesViewTests(SimpleTestCase):
+    def setUp(self):
+        self.csrf_client = Client(enforce_csrf_checks=True)
+
+    def post_routes(self, payload=None):
+        return self.csrf_client.post(
+            "/api/routes/",
+            data=json.dumps(payload if payload is not None else DIRECTIONS_PAYLOAD),
+            content_type="application/json",
+        )
+
+    @patch("trips.views.generate_routes")
+    def test_routes_returns_generated_routes_without_csrf_token(self, generate):
+        generate.return_value = {
+            "routes": [{"id": "A"}, {"id": "B"}],
+            "warnings": ["Only 2 valid routes could be generated."],
+            "ors_calls_used": 4,
+            "cache_hit": False,
+        }
+
+        response = self.post_routes()
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual([route["id"] for route in body["routes"]], ["A", "B"])
+        self.assertEqual(body["ors_calls_used"], 4)
+        self.assertEqual(len(body["warnings"]), 1)
+        generate.assert_called_once_with(
+            (47.6, -122.33),
+            (47.49, -122.29),
+            40_000,
+        )
+
+    @patch("trips.views.generate_routes")
+    def test_routes_rejects_invalid_json(self, generate):
+        response = self.csrf_client.post(
+            "/api/routes/",
+            data="{not json",
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"]["code"], "invalid_json")
+        generate.assert_not_called()
+
+    @patch("trips.views.generate_routes")
+    def test_routes_rejects_invalid_coordinates(self, generate):
+        payload = {**DIRECTIONS_PAYLOAD, "destination": {"lat": 0}}
+        response = self.post_routes(payload)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"]["code"], "invalid_request")
+        generate.assert_not_called()
+
+    @patch("trips.views.generate_routes")
+    def test_routes_reports_no_route(self, generate):
+        generate.side_effect = OrsNoRoute()
+
+        response = self.post_routes()
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "no_route")
+
+    @patch("trips.views.generate_routes")
+    def test_routes_reports_rate_limit_with_retry_after(self, generate):
+        generate.side_effect = OrsRateLimited(retry_after=3)
+
+        response = self.post_routes()
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response["Retry-After"], "3")
+
+    def test_routes_rejects_get(self):
+        response = self.client.get("/api/routes/")
+
+        self.assertEqual(response.status_code, 405)

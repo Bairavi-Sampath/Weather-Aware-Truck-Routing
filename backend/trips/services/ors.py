@@ -19,6 +19,7 @@ METERS_PER_MILE = 1609.344
 DEFAULT_BASE_URL = "https://api.heigit.org"
 GEOCODE_PATH = "/pelias/v1/search"
 DIRECTIONS_PATH = "/openrouteservice/v2/directions/driving-hgv/geojson"
+SNAP_PATH = "/openrouteservice/v2/snap/driving-hgv/json"
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
@@ -215,19 +216,95 @@ class OrsClient:
         destination: LatLon,
         load_lbs: Any,
     ) -> dict[str, Any]:
-        origin_lat, origin_lon = _validate_lat_lon(origin, "origin")
-        destination_lat, destination_lon = _validate_lat_lon(
-            destination, "destination"
+        return self.directions_via([origin, destination], load_lbs)
+
+    def snap(
+        self,
+        coordinates: Sequence[LatLon],
+        *,
+        radius_m: float = 20_000,
+    ) -> list[dict[str, Any] | None]:
+        """Attach off-road points to the nearest road for the HGV profile."""
+
+        if not isinstance(coordinates, (tuple, list)) or not coordinates:
+            raise OrsInputError("At least one coordinate is required.")
+        try:
+            radius = float(radius_m)
+        except (TypeError, ValueError) as exc:
+            raise OrsInputError("radius_m must be a number.") from exc
+        if not math.isfinite(radius) or radius <= 0:
+            raise OrsInputError("radius_m must be greater than zero.")
+
+        validated = [
+            _validate_lat_lon(coordinate, f"locations[{index}]")
+            for index, coordinate in enumerate(coordinates)
+        ]
+        payload = self._request(
+            "POST",
+            SNAP_PATH,
+            kind="snap",
+            json_body={
+                "locations": [[lon, lat] for lat, lon in validated],
+                "radius": round(radius, 1),
+            },
         )
-        if (origin_lat, origin_lon) == (destination_lat, destination_lon):
+        locations = payload.get("locations")
+        if not isinstance(locations, list) or len(locations) != len(validated):
+            raise OrsInvalidResponse()
+
+        results: list[dict[str, Any] | None] = []
+        for item in locations:
+            if item is None:
+                results.append(None)
+                continue
+            if not isinstance(item, Mapping):
+                raise OrsInvalidResponse()
+            raw_point = item.get("location")
+            try:
+                latitude = float(raw_point[1])
+                longitude = float(raw_point[0])
+            except (TypeError, ValueError, IndexError) as exc:
+                raise OrsInvalidResponse() from exc
+            if not (
+                math.isfinite(latitude)
+                and math.isfinite(longitude)
+                and -90 <= latitude <= 90
+                and -180 <= longitude <= 180
+            ):
+                raise OrsInvalidResponse()
+            results.append(
+                {
+                    "lat": latitude,
+                    "lon": longitude,
+                    "name": _clean_text(item.get("name")),
+                    "snapped_distance_m": _optional_number(
+                        item.get("snapped_distance")
+                    ),
+                }
+            )
+        return results
+
+    def directions_via(
+        self,
+        coordinates: Sequence[LatLon],
+        load_lbs: Any,
+    ) -> dict[str, Any]:
+        if not isinstance(coordinates, (tuple, list)) or len(coordinates) < 2:
+            raise OrsInputError("At least an origin and destination are required.")
+
+        validated: list[LatLon] = []
+        for index, coordinate in enumerate(coordinates):
+            point = _validate_lat_lon(coordinate, f"coordinates[{index}]")
+            if validated and point == validated[-1]:
+                raise OrsInputError("Consecutive waypoints must be different.")
+            validated.append(point)
+
+        if validated[0] == validated[-1]:
             raise OrsInputError("Origin and destination must be different.")
 
         truck_weight_tonnes = weight_tonnes(load_lbs)
         request_body = {
-            "coordinates": [
-                [origin_lon, origin_lat],
-                [destination_lon, destination_lat],
-            ],
+            "coordinates": [[lon, lat] for lat, lon in validated],
             "instructions": True,
             "language": "en",
             "options": {
@@ -446,27 +523,26 @@ class OrsClient:
             raise OrsInvalidResponse()
 
         steps: list[dict[str, Any]] = []
+        legs: list[dict[str, Any]] = []
         segments = properties.get("segments")
         if isinstance(segments, list):
             for segment_index, segment in enumerate(segments):
                 if not isinstance(segment, Mapping):
                     continue
+                leg_steps: list[dict[str, Any]] = []
                 segment_steps = segment.get("steps")
-                if not isinstance(segment_steps, list):
-                    continue
-                for step in segment_steps:
-                    if not isinstance(step, Mapping):
-                        continue
-                    way_points = step.get("way_points")
-                    steps.append(
-                        {
+                if isinstance(segment_steps, list):
+                    for step in segment_steps:
+                        if not isinstance(step, Mapping):
+                            continue
+                        way_points = step.get("way_points")
+                        normalized_step = {
                             "segment_index": segment_index,
+                            "leg_index": segment_index,
                             "instruction": _clean_text(step.get("instruction")) or "",
                             "name": _clean_text(step.get("name")) or "",
                             "distance_m": _optional_number(step.get("distance")),
-                            "duration_seconds": _optional_number(
-                                step.get("duration")
-                            ),
+                            "duration_seconds": _optional_number(step.get("duration")),
                             "type": step.get("type"),
                             "way_points": (
                                 way_points
@@ -474,7 +550,33 @@ class OrsClient:
                                 else None
                             ),
                         }
-                    )
+                        steps.append(normalized_step)
+                        leg_steps.append(normalized_step)
+
+                legs.append(
+                    {
+                        "index": segment_index,
+                        "distance_m": _optional_number(segment.get("distance")),
+                        "duration_seconds": _optional_number(
+                            segment.get("duration")
+                        ),
+                        "steps": leg_steps,
+                    }
+                )
+
+        # Steps arrive in travel order across every leg. Accumulate ORS's own
+        # per-step durations and distances so callers never have to re-join
+        # leg timings themselves.
+        elapsed_seconds = 0.0
+        elapsed_distance_m = 0.0
+        for leg in legs:
+            leg["start_elapsed_seconds"] = round(elapsed_seconds, 3)
+            leg["start_elapsed_distance_m"] = round(elapsed_distance_m, 3)
+            for step in leg["steps"]:
+                step["elapsed_seconds"] = round(elapsed_seconds, 3)
+                step["elapsed_distance_m"] = round(elapsed_distance_m, 3)
+                elapsed_seconds += step["duration_seconds"] or 0.0
+                elapsed_distance_m += step["distance_m"] or 0.0
 
         return {
             "profile": "driving-hgv",
@@ -489,5 +591,6 @@ class OrsClient:
             "duration_minutes": round(duration_seconds / 60, 2),
             "weight_tonnes": round(truck_weight_tonnes, 3),
             "way_points": properties.get("way_points"),
+            "legs": legs,
             "steps": steps,
         }
