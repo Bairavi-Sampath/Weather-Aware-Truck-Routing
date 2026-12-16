@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  EXAMPLE_TRIPS,
   defaultDepartureLocalValue,
   formatBytes,
   formatLocalDateTime,
@@ -184,6 +185,27 @@ describe('display helpers', () => {
     expect(formatBytes(2048)).toBe('2.0 KB')
     expect(formatBytes(1024 * 1024 * 2)).toBe('2.00 MB')
     expect(getBrowserTimeZone().length).toBeGreaterThan(0)
+  })
+
+  it('provides example trips that produce valid plan requests', () => {
+    expect(EXAMPLE_TRIPS).toHaveLength(3)
+    const nowMs = Date.parse('2026-12-16T12:00:00Z')
+    const departureLocal = defaultDepartureLocalValue(new Date(nowMs))
+    for (const trip of EXAMPLE_TRIPS) {
+      const result = validatePlanForm(
+        {
+          origin: trip.origin,
+          destination: trip.destination,
+          departureLocal,
+          loadInput: trip.loadInput,
+          interval: trip.interval,
+        },
+        nowMs,
+      )
+      expect(result.errors).toEqual({})
+      expect(result.request).not.toBeNull()
+      expect(trip.origin.label).not.toBe(trip.destination.label)
+    }
   })
 
   it('maps a geocode result to the plan place shape', () => {

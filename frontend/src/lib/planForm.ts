@@ -8,6 +8,50 @@ import type {
 export const CHECKPOINT_INTERVALS = [10, 25, 50] as const
 export type CheckpointInterval = (typeof CHECKPOINT_INTERVALS)[number]
 
+export interface ExampleTrip {
+  id: string
+  name: string
+  summary: string
+  origin: PlanPlaceInput
+  destination: PlanPlaceInput
+  loadInput: string
+  interval: CheckpointInterval
+}
+
+export const EXAMPLE_TRIPS: readonly ExampleTrip[] = [
+  {
+    id: 'seattle-portland',
+    name: 'Seattle → Portland',
+    summary: '20,000 lb · checkpoints every 25 mi',
+    origin: { lat: 47.6062, lon: -122.3321, label: 'Seattle, WA, USA' },
+    destination: { lat: 45.5152, lon: -122.6784, label: 'Portland, OR, USA' },
+    loadInput: '20000',
+    interval: 25,
+  },
+  {
+    id: 'denver-salt-lake-city',
+    name: 'Denver → Salt Lake City',
+    summary: '36,000 lb · checkpoints every 50 mi',
+    origin: { lat: 39.7392, lon: -104.9903, label: 'Denver, CO, USA' },
+    destination: {
+      lat: 40.7608,
+      lon: -111.891,
+      label: 'Salt Lake City, UT, USA',
+    },
+    loadInput: '36000',
+    interval: 50,
+  },
+  {
+    id: 'chicago-detroit',
+    name: 'Chicago → Detroit',
+    summary: '15,000 lb · checkpoints every 25 mi',
+    origin: { lat: 41.8781, lon: -87.6298, label: 'Chicago, IL, USA' },
+    destination: { lat: 42.3314, lon: -83.0458, label: 'Detroit, MI, USA' },
+    loadInput: '15000',
+    interval: 25,
+  },
+]
+
 export interface PlanFormValues {
   origin: PlanPlaceInput | null
   destination: PlanPlaceInput | null

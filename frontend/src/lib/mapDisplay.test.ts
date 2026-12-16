@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { HeatmapPoint, RiskLevel, RouteMetrics } from './api'
 import {
   addHoursUtc,
+  displayedCheckpointRisk,
   formatDuration,
   formatWeatherValue,
   heatDataForHour,
@@ -45,6 +46,9 @@ describe('map display helpers', () => {
       expect(riskColor(level)).toBe(RISK_COLORS[level])
     }
     expect(riskColor(null)).toBe(UNAVAILABLE_COLOR)
+    expect(riskColor('Not a level' as unknown as RiskLevel)).toBe(
+      UNAVAILABLE_COLOR,
+    )
     expect(new Set([...Object.values(RISK_COLORS), UNAVAILABLE_COLOR]).size).toBe(
       6,
     )
@@ -101,6 +105,37 @@ describe('map display helpers', () => {
         1: RISK_COLORS[level],
       })
     }
+  })
+
+  it('never displays missing weather as Low even if a risk level is present', () => {
+    expect(
+      displayedCheckpointRisk({
+        weather_available: true,
+        risk_available: true,
+        risk_level: 'Low',
+      }),
+    ).toBe('Low')
+    expect(
+      displayedCheckpointRisk({
+        weather_available: false,
+        risk_available: true,
+        risk_level: 'Low',
+      }),
+    ).toBeNull()
+    expect(
+      displayedCheckpointRisk({
+        weather_available: true,
+        risk_available: false,
+        risk_level: 'Low',
+      }),
+    ).toBeNull()
+    expect(
+      displayedCheckpointRisk({
+        weather_available: true,
+        risk_available: true,
+        risk_level: null,
+      }),
+    ).toBeNull()
   })
 
   it('formats duration, weather, hours, and route risk miles without calculating risk', () => {

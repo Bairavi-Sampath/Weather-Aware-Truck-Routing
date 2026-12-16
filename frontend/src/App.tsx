@@ -10,10 +10,12 @@ import {
 } from './lib/api'
 import {
   CHECKPOINT_INTERVALS,
+  EXAMPLE_TRIPS,
   defaultDepartureLocalValue,
   getBrowserTimeZone,
   validatePlanForm,
   type CheckpointInterval,
+  type ExampleTrip,
   type PlanFormField,
 } from './lib/planForm'
 
@@ -29,7 +31,7 @@ function errorMessage(error: unknown): string {
 }
 
 const fieldClass =
-  'mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/30 disabled:cursor-not-allowed disabled:opacity-60'
+  'mt-2 w-full min-w-0 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/30 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm'
 
 export default function App() {
   const [origin, setOrigin] = useState<PlanPlaceInput | null>(null)
@@ -76,6 +78,15 @@ export default function App() {
     clearFieldError('destination')
   }
 
+  const applyExampleTrip = (trip: ExampleTrip) => {
+    setOrigin(trip.origin)
+    setDestination(trip.destination)
+    setDepartureLocal(defaultDepartureLocalValue())
+    setLoadInput(trip.loadInput)
+    setInterval(trip.interval)
+    setFieldErrors({})
+  }
+
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const validation = validatePlanForm({
@@ -107,25 +118,66 @@ export default function App() {
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
-      <div className="mx-auto max-w-5xl px-6 py-12">
+      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
         <header>
           <p className="text-xs font-semibold uppercase tracking-[0.3em] text-sky-400">
             WeatherRoute
           </p>
-          <h1 className="mt-4 text-4xl font-bold tracking-tight">
+          <h1 className="mt-3 text-3xl font-bold tracking-tight sm:mt-4 sm:text-4xl">
             Weather-aware truck routing
           </h1>
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-400">
-            Search for an origin and destination, choose a departure time, load,
-            and checkpoint interval, and let the Django API plan the trip. See
-            up to three routes on a map, checkpoint weather risk, a 0–48 hour
-            corridor heatmap, and a server-calculated recommendation.
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:mt-4">
+            Pick an example trip or search for an origin and destination, then
+            choose a departure time, load, and checkpoint interval. Plan up to
+            three routes with checkpoint weather risk, a 0–48 hour corridor
+            heatmap, and a server-calculated recommendation.
           </p>
         </header>
 
-        <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-xl">
-          <form onSubmit={handleSubmit} noValidate className="space-y-6">
-            <div className="grid gap-6 md:grid-cols-2">
+        <section className="mt-6 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-xl sm:mt-8 sm:p-6">
+          <form
+            onSubmit={handleSubmit}
+            noValidate
+            aria-busy={loading}
+            className="space-y-5 sm:space-y-6"
+          >
+            <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 sm:p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <p
+                  id="example-trips-heading"
+                  className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400"
+                >
+                  Example trips
+                </p>
+                <p className="text-xs text-slate-500">
+                  Fill the form in one click, then press Plan trip.
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-labelledby="example-trips-heading"
+                className="mt-3 flex flex-wrap gap-2"
+              >
+                {EXAMPLE_TRIPS.map((trip) => (
+                  <button
+                    key={trip.id}
+                    type="button"
+                    onClick={() => applyExampleTrip(trip)}
+                    disabled={loading}
+                    className="flex w-full basis-full flex-col items-start rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-left transition hover:border-sky-500/60 hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:basis-auto"
+                  >
+                    <span className="text-sm font-semibold text-slate-100">
+                      {trip.name}
+                    </span>
+                    <span className="mt-0.5 text-[11px] leading-4 text-slate-400">
+                      {trip.summary}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
               <PlaceSearch
                 label="Origin"
                 placeholder="City, address, or place"
@@ -144,7 +196,7 @@ export default function App() {
               />
             </div>
 
-            <div className="grid gap-6 md:grid-cols-3">
+            <div className="grid gap-4 sm:gap-6 md:grid-cols-3">
               <div>
                 <label
                   htmlFor="departure-local"
@@ -171,7 +223,7 @@ export default function App() {
                   <p
                     id="departure-error"
                     role="alert"
-                    className="mt-2 text-xs text-rose-300"
+                    className="mt-2 text-xs leading-5 text-rose-300"
                   >
                     {fieldErrors.departure}
                   </p>
@@ -206,7 +258,7 @@ export default function App() {
                   <p
                     id="load-error"
                     role="alert"
-                    className="mt-2 text-xs text-rose-300"
+                    className="mt-2 text-xs leading-5 text-rose-300"
                   >
                     {fieldErrors.load}
                   </p>
@@ -246,7 +298,7 @@ export default function App() {
                   <p
                     id="interval-error"
                     role="alert"
-                    className="mt-2 text-xs text-rose-300"
+                    className="mt-2 text-xs leading-5 text-rose-300"
                   >
                     {fieldErrors.interval}
                   </p>
@@ -254,7 +306,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 pt-5">
+            <div className="flex flex-col items-stretch gap-4 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-xl text-xs leading-5 text-slate-400">
                 Departure is entered in your local timezone ({timeZone}) and
                 sent to the server as a UTC timestamp. Every displayed time uses
@@ -263,7 +315,7 @@ export default function App() {
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex items-center justify-center rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                className="inline-flex w-full items-center justify-center rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 sm:w-auto"
               >
                 {loading ? 'Planning trip…' : 'Plan trip'}
               </button>
@@ -275,22 +327,26 @@ export default function App() {
           <section
             role="status"
             aria-live="polite"
-            className="mt-8 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-6"
+            aria-busy="true"
+            className="mt-6 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-5 sm:mt-8 sm:p-6"
           >
             <div className="flex items-center gap-3">
               <span
                 aria-hidden="true"
-                className="h-4 w-4 animate-spin rounded-full border-2 border-sky-300 border-t-transparent"
+                className="h-4 w-4 motion-safe:animate-spin rounded-full border-2 border-sky-300 border-t-transparent"
               />
               <h2 className="text-lg font-semibold text-sky-100">
                 Planning your trip…
               </h2>
             </div>
             <p className="mt-3 text-sm leading-6 text-sky-100/80">
-              The server is geocoding places, generating up to three truck
-              routes, sampling corridor weather, and calculating risk. The
-              server may be waking up, so the first request can take up to a
-              minute.
+              The server is finding up to three truck routes, checking weather
+              along the corridor, and calculating risk. The server may be waking
+              up, so the first request can take up to a minute. Results will
+              appear here when planning finishes.
+            </p>
+            <p className="mt-2 text-xs leading-5 text-sky-100/70">
+              The form is locked while planning.
             </p>
           </section>
         )}
@@ -298,16 +354,16 @@ export default function App() {
         {planState.status === 'error' && (
           <section
             role="alert"
-            className="mt-8 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6"
+            className="mt-6 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 sm:mt-8 sm:p-6"
           >
             <h2 className="text-lg font-semibold text-rose-100">
               Could not plan the trip
             </h2>
-            <p className="mt-2 text-sm leading-6 text-rose-100/90">
+            <p className="mt-2 break-words text-sm leading-6 text-rose-100/90">
               {errorMessage(planState.error)}
             </p>
             {planState.error instanceof ApiError && (
-              <p className="mt-2 font-mono text-xs text-rose-200/70">
+              <p className="mt-2 break-words font-mono text-xs text-rose-200/70">
                 {planState.error.status > 0
                   ? `HTTP ${planState.error.status} · ${planState.error.code}`
                   : planState.error.code}
@@ -331,7 +387,7 @@ export default function App() {
           />
         )}
 
-        <footer className="mt-10 text-xs text-slate-600">
+        <footer className="mt-8 text-xs text-slate-600 sm:mt-10">
           WeatherRoute assessment · {new Date().getFullYear()}
         </footer>
       </div>

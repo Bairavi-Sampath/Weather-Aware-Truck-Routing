@@ -297,6 +297,8 @@ function planFixture(): PlanResponse {
     heatmap_point_count: 2,
     warnings: [
       'Only 2 valid routes could be generated.',
+      'Alternative candidates rejected: route mostly overlapped an accepted route (3), waypoint had no road within the snap radius (6).',
+      'The limit of 12 candidate routes was reached.',
       'Incomplete routes cannot be recommended because weather data is unavailable: B.',
     ],
     geometry_simplification: {
@@ -534,14 +536,26 @@ describe('App planning form', () => {
 
     const text = container.textContent ?? ''
     const timeZone = getBrowserTimeZone()
-    expect(text).toContain('Recommended route: Route A — Direct')
+    expect(
+      container.querySelector('#recommendation-heading')?.textContent,
+    ).toBe('Route A — Direct')
+    expect(text).toContain('Recommended route')
     expect(text).toContain(
       'Route A is recommended because it is the only complete route',
     )
-    expect(text).toContain('Only 2 valid routes could be generated.')
+    expect(text).toContain('Route notes')
+    expect(text).toContain('Only 2 route options are available for this trip.')
+    expect(text).toContain(
+      'Route B has missing weather data and cannot be recommended.',
+    )
+    expect(text).not.toContain('Only 2 valid routes could be generated.')
+    expect(text).not.toContain('Alternative candidates rejected')
+    expect(text).not.toContain('snap radius')
+    expect(text).not.toContain('candidate routes was reached')
     expect(text).toContain('Direct')
     expect(text).toContain('Longer alternative')
     expect(text).toContain('Recommended')
+    expect(text).toContain('Travel time')
     expect(text).toContain('40 mi')
     expect(text).toContain('2 h')
     expect(text).toContain('Low: 20 mi')
@@ -618,6 +632,8 @@ describe('App planning form', () => {
       button.textContent?.includes('Direct'),
     )
     expect(routeAButton?.textContent).toContain('Recommended')
+    expect(routeBButton!.textContent).toContain('Incomplete route')
+    expect(routeBButton!.textContent).not.toContain('Low:')
     act(() => {
       routeBButton!.click()
     })
@@ -681,5 +697,250 @@ describe('App planning form', () => {
     expect(text).toContain('The routing service is temporarily unavailable.')
     expect(text).toContain('HTTP 502 · ors_unavailable · Retry-After: 5')
     expect(text).toContain('If the server was asleep, wait a moment')
+  })
+
+  it('fills the form from an example trip without calling the API', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+
+    const findExampleButton = (name: string) =>
+      Array.from(container.querySelectorAll('button')).find((button) =>
+        button.textContent?.includes(name),
+      ) as HTMLButtonElement | undefined
+
+    const seattlePortland = findExampleButton('Seattle → Portland')
+    expect(seattlePortland).toBeTruthy()
+    act(() => {
+      seattlePortland!.click()
+    })
+
+    expect(container.textContent).toContain('Seattle, WA, USA')
+    expect(container.textContent).toContain('Portland, OR, USA')
+    expect(container.textContent).toContain('Change origin')
+    expect(container.textContent).toContain('Change destination')
+    const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
+    const intervalSelect = container.querySelector(
+      '#checkpoint-interval',
+    ) as HTMLSelectElement
+    const departureInput = container.querySelector(
+      '#departure-local',
+    ) as HTMLInputElement
+    expect(loadInput.value).toBe('20000')
+    expect(intervalSelect.value).toBe('25')
+    const departureUtc = localDateTimeToUtcIso(departureInput.value)
+    expect(departureUtc).not.toBeNull()
+    expect(Date.parse(departureUtc!)).toBeGreaterThan(Date.now())
+
+    const denverSaltLake = findExampleButton('Denver → Salt Lake City')
+    expect(denverSaltLake).toBeTruthy()
+    act(() => {
+      denverSaltLake!.click()
+    })
+    expect(container.textContent).toContain('Denver, CO, USA')
+    expect(container.textContent).toContain('Salt Lake City, UT, USA')
+    expect(loadInput.value).toBe('36000')
+    expect(intervalSelect.value).toBe('50')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('shows an empty state when place search finds no matches', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/geocode?')) {
+        return Promise.resolve(
+          jsonResponse({ query: 'Nowhere', results: [] }),
+        )
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+
+    const labelElement = Array.from(container.querySelectorAll('label')).find(
+      (labelNode) => labelNode.textContent?.trim() === 'Origin',
+    )
+    expect(labelElement).toBeTruthy()
+    const input = document.getElementById(
+      labelElement!.htmlFor,
+    ) as HTMLInputElement
+    act(() => {
+      setControlValue(input, 'Nowhere')
+    })
+    const searchButton = input.parentElement?.querySelector(
+      'button',
+    ) as HTMLButtonElement
+    await act(async () => {
+      searchButton.click()
+    })
+    await waitForUi()
+
+    expect(container.textContent).toContain(
+      'No matching places found. Try a city, address, or landmark.',
+    )
+    expect(container.textContent).not.toContain('Searching…')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables submit while planning and ignores outdated responses', async () => {
+    const pendingPlans: {
+      resolve: (response: Response) => void
+      promise: Promise<Response>
+    }[] = []
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/geocode?')) {
+        const result = url.includes('Seattle')
+          ? SEATTLE_RESULT
+          : PORTLAND_RESULT
+        return Promise.resolve(
+          jsonResponse({ query: result.name, results: [result] }),
+        )
+      }
+      if (url.endsWith('/trips/plan/')) {
+        let resolve!: (response: Response) => void
+        const promise = new Promise<Response>((innerResolve) => {
+          resolve = innerResolve
+        })
+        pendingPlans.push({ resolve, promise })
+        return promise
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+
+    await choosePlace(container, 'Origin', 'Seattle, WA', 'Seattle, WA, USA')
+    await choosePlace(
+      container,
+      'Destination',
+      'Portland, OR',
+      'Portland, OR, USA',
+    )
+    const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
+    act(() => {
+      setControlValue(loadInput, '20000')
+    })
+
+    await submitForm()
+    const submitButton = container.querySelector(
+      'button[type="submit"]',
+    ) as HTMLButtonElement
+    expect(submitButton.disabled).toBe(true)
+    expect(submitButton.textContent).toContain('Planning trip…')
+    expect(pendingPlans).toHaveLength(1)
+
+    // A second submit starts a newer request. Any response from the older
+    // request must be ignored, whether it succeeds or fails.
+    await submitForm()
+    expect(pendingPlans).toHaveLength(2)
+
+    const stalePlan = planFixture()
+    stalePlan.recommendation = {
+      ...stalePlan.recommendation,
+      reason: 'Outdated plan response.',
+    }
+    await act(async () => {
+      pendingPlans[0].resolve(jsonResponse(stalePlan))
+      await pendingPlans[0].promise
+      await Promise.resolve()
+    })
+    await waitForUi()
+    expect(container.textContent).toContain('Planning your trip…')
+    expect(container.textContent).not.toContain('Outdated plan response.')
+
+    await submitForm()
+    expect(pendingPlans).toHaveLength(3)
+    await act(async () => {
+      pendingPlans[1].resolve(
+        jsonResponse(
+          {
+            error: {
+              code: 'ors_unavailable',
+              message: 'Outdated error response.',
+            },
+          },
+          { status: 502 },
+        ),
+      )
+      await pendingPlans[1].promise
+      await Promise.resolve()
+    })
+    await waitForUi()
+    expect(container.textContent).toContain('Planning your trip…')
+    expect(container.textContent).not.toContain('Could not plan the trip')
+    expect(container.textContent).not.toContain('Outdated error response.')
+
+    const freshPlan = planFixture()
+    freshPlan.recommendation = {
+      ...freshPlan.recommendation,
+      reason: 'Fresh plan response.',
+    }
+    await act(async () => {
+      pendingPlans[2].resolve(jsonResponse(freshPlan))
+      await pendingPlans[2].promise
+    })
+    await waitForUi()
+    expect(container.textContent).toContain('Fresh plan response.')
+    expect(container.textContent).not.toContain('Outdated plan response.')
+    expect(container.textContent).not.toContain('Outdated error response.')
+    expect(submitButton.disabled).toBe(false)
+    expect(submitButton.textContent).toContain('Plan trip')
+  })
+
+  it('shows clear empty states when no routes or heatmap points are returned', async () => {
+    const emptyPlan = planFixture()
+    emptyPlan.routes = []
+    emptyPlan.ranking = []
+    emptyPlan.recommended_route_id = null
+    emptyPlan.recommendation = {
+      recommended_route_id: null,
+      action: 'no_complete_route',
+      reason: 'No route has complete weather data, so no route can be recommended.',
+      ranked_route_ids: [],
+      incomplete_route_ids: [],
+    }
+    emptyPlan.heatmap_points = []
+    emptyPlan.heatmap_point_count = 0
+    emptyPlan.warnings = []
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/geocode?')) {
+          const result = url.includes('Seattle')
+            ? SEATTLE_RESULT
+            : PORTLAND_RESULT
+          return Promise.resolve(
+            jsonResponse({ query: result.name, results: [result] }),
+          )
+        }
+        return Promise.resolve(jsonResponse(emptyPlan))
+      }),
+    )
+    renderApp()
+
+    await choosePlace(container, 'Origin', 'Seattle, WA', 'Seattle, WA, USA')
+    await choosePlace(
+      container,
+      'Destination',
+      'Portland, OR',
+      'Portland, OR, USA',
+    )
+    const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
+    act(() => {
+      setControlValue(loadInput, '20000')
+    })
+    await submitForm()
+    await waitForUi()
+
+    const text = container.textContent ?? ''
+    expect(text).toContain('No complete route available')
+    expect(text).toContain('No route options were returned for this trip.')
+    expect(text).toContain(
+      'Corridor heatmap data is unavailable for this trip.',
+    )
+    expect(text).toContain('Select a route to see its checkpoint timeline.')
   })
 })

@@ -621,4 +621,33 @@ describe('TripMap', () => {
     )
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('shows missing weather as unavailable even if a risk level is present', async () => {
+    const routeB = fixture.routes[1]
+    routeB.checkpoints[1] = {
+      ...routeB.checkpoints[1],
+      weather: {
+        wind_speed_mph: null,
+        rain_inches: null,
+        snowfall_inches: null,
+      },
+      weather_available: false,
+      risk_available: true,
+      risk_level: 'Low',
+      risk: risk('Low'),
+    }
+    renderMap({ selectedRouteId: 'B', selectedHour: 0 })
+    await flushEffects()
+
+    const checkpointGroup = fake.state.layerGroups[1]
+    const destinationMarker = checkpointGroup.layers[1]
+    expect(destinationMarker.options.fillColor).toBe('#94a3b8')
+    expect(destinationMarker.tooltip.text).toBe('Destination · Unavailable')
+    const popupText = destinationMarker.popup.content.textContent as string
+    expect(popupText).toContain('Wind: Missing')
+    expect(popupText).toContain('Rain: Missing')
+    expect(popupText).toContain('Snow: Missing')
+    expect(popupText).toContain('Risk level: Unavailable')
+    expect(popupText).not.toContain('Risk level: Low')
+  })
 })

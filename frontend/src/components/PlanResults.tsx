@@ -9,6 +9,7 @@ import type {
 } from '../lib/api'
 import {
   addHoursUtc,
+  displayedCheckpointRisk,
   formatDuration,
   formatWeatherValue,
   heatDataForHour,
@@ -24,6 +25,7 @@ import {
   formatNumber,
   riskLabel,
 } from '../lib/planForm'
+import { plainLanguageWarnings } from '../lib/warnings'
 import { TripMap } from './TripMap'
 
 interface PlanResultsProps {
@@ -52,9 +54,7 @@ function recommendationHeading(data: PlanResponse): string {
       (item) => item.route_id === recommendation.recommended_route_id,
     )
     const id = recommendation.recommended_route_id
-    return route?.label
-      ? `Recommended route: Route ${id} — ${route.label}`
-      : `Recommended route: Route ${id}`
+    return route?.label ? `Route ${id} — ${route.label}` : `Route ${id}`
   }
   if (recommendation.action === 'delay_departure') {
     return 'Delay departure recommended'
@@ -65,32 +65,100 @@ function recommendationHeading(data: PlanResponse): string {
   return 'Recommendation'
 }
 
-function RecommendationPanel({ data }: { data: PlanResponse }) {
+function RecommendationPanel({
+  data,
+  timeZone,
+}: {
+  data: PlanResponse
+  timeZone: string
+}) {
   const recommendation = data.recommendation
-  const styles =
-    recommendation.action === 'recommend_route'
-      ? 'border-emerald-500/30 bg-emerald-500/10'
-      : recommendation.action === 'delay_departure'
-        ? 'border-amber-500/30 bg-amber-500/10'
-        : 'border-rose-500/30 bg-rose-500/10'
+  const isRecommendedRoute = recommendation.action === 'recommend_route'
+  const isDelay = recommendation.action === 'delay_departure'
+  const panelStyles = isRecommendedRoute
+    ? 'border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 via-slate-900 to-slate-900'
+    : isDelay
+      ? 'border-amber-500/40 bg-gradient-to-br from-amber-500/15 via-slate-900 to-slate-900'
+      : 'border-rose-500/40 bg-gradient-to-br from-rose-500/15 via-slate-900 to-slate-900'
+  const badgeLabel = isRecommendedRoute
+    ? 'Recommended route'
+    : isDelay
+      ? 'Delay departure'
+      : recommendation.action === 'no_complete_route'
+        ? 'No complete route'
+        : 'Recommendation'
+  const badgeStyles = isRecommendedRoute
+    ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-100'
+    : isDelay
+      ? 'border-amber-400/50 bg-amber-400/15 text-amber-100'
+      : 'border-rose-400/50 bg-rose-400/15 text-rose-100'
+  const dotStyles = isRecommendedRoute
+    ? 'bg-emerald-300'
+    : isDelay
+      ? 'bg-amber-300'
+      : 'bg-rose-300'
+  const recommendedRoute = isRecommendedRoute
+    ? data.routes.find(
+        (route) => route.route_id === recommendation.recommended_route_id,
+      )
+    : undefined
 
   return (
     <section
       aria-labelledby="recommendation-heading"
-      className={`rounded-2xl border p-6 ${styles}`}
+      className={`rounded-2xl border p-5 shadow-xl sm:p-7 ${panelStyles}`}
     >
-      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
-        Recommendation
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-300">
+          Recommendation
+        </p>
+        <span
+          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${badgeStyles}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 rounded-full ${dotStyles}`}
+          />
+          {badgeLabel}
+        </span>
+      </div>
       <h2
         id="recommendation-heading"
-        className="mt-2 text-xl font-bold text-slate-50"
+        className="mt-3 break-words text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl"
       >
         {recommendationHeading(data)}
       </h2>
-      <p className="mt-2 text-sm leading-6 text-slate-200">
+      <p className="mt-3 max-w-3xl break-words text-sm leading-6 text-slate-100/90 sm:text-base">
         {recommendation.reason}
       </p>
+      {recommendedRoute && (
+        <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-4 text-sm sm:flex sm:flex-wrap sm:gap-x-8">
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Travel time
+            </dt>
+            <dd className="mt-1 font-semibold text-slate-50">
+              {formatDuration(recommendedRoute.duration_minutes)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Distance
+            </dt>
+            <dd className="mt-1 font-semibold text-slate-50">
+              {formatNumber(recommendedRoute.distance_miles, 1)} mi
+            </dd>
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Arrival
+            </dt>
+            <dd className="mt-1 break-words font-semibold text-slate-50">
+              {formatLocalDateTime(recommendedRoute.last_eta_utc, { timeZone })}
+            </dd>
+          </div>
+        </dl>
+      )}
     </section>
   )
 }
@@ -122,7 +190,7 @@ function RouteCard({
   const metrics = route.metrics
   const rankLabel =
     rankIndex >= 0
-      ? `Server rank #${rankIndex + 1}`
+      ? `Ranked #${rankIndex + 1}`
       : route.complete
         ? 'Not ranked'
         : 'Incomplete — cannot be ranked'
@@ -133,7 +201,7 @@ function RouteCard({
       type="button"
       aria-pressed={selected}
       onClick={() => onSelect(route.route_id)}
-      className={`block w-full rounded-2xl border bg-slate-900/80 p-4 text-left shadow-xl transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 sm:p-5 ${
+      className={`block w-full min-w-0 rounded-2xl border bg-slate-900/80 p-4 text-left shadow-xl transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 sm:p-5 ${
         selected
           ? 'border-sky-400 ring-2 ring-sky-400/25'
           : isRecommended
@@ -142,20 +210,20 @@ function RouteCard({
       }`}
     >
       <span className="flex flex-wrap items-start justify-between gap-2">
-        <span>
+        <span className="min-w-0">
           <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-sky-400">
             <span
               aria-hidden="true"
-              className="inline-block h-1.5 w-5 rounded-full"
+              className="inline-block h-1.5 w-5 shrink-0 rounded-full"
               style={{ backgroundColor: lineColor }}
             />
             Route {route.route_id}
           </span>
-          <span className="mt-1 block text-lg font-bold text-slate-50">
+          <span className="mt-1 block break-words text-lg font-bold text-slate-50">
             {route.label || 'Unnamed route'}
           </span>
         </span>
-        <span className="flex flex-wrap gap-1.5">
+        <span className="flex shrink-0 flex-wrap gap-1.5">
           {isRecommended && (
             <span className="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
               Recommended
@@ -169,8 +237,8 @@ function RouteCard({
         </span>
       </span>
 
-      <span className="mt-4 grid grid-cols-3 gap-2 text-xs">
-        <span className="block">
+      <span className="mt-4 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 sm:gap-2">
+        <span className="block min-w-0">
           <span className="block uppercase tracking-wider text-slate-500">
             Time
           </span>
@@ -178,7 +246,7 @@ function RouteCard({
             {formatDuration(route.duration_minutes)}
           </span>
         </span>
-        <span className="block">
+        <span className="block min-w-0">
           <span className="block uppercase tracking-wider text-slate-500">
             Miles
           </span>
@@ -186,11 +254,11 @@ function RouteCard({
             {formatNumber(route.distance_miles, 1)} mi
           </span>
         </span>
-        <span className="block">
+        <span className="col-span-2 block min-w-0 sm:col-span-1">
           <span className="block uppercase tracking-wider text-slate-500">
             ETA
           </span>
-          <span className="mt-1 block font-medium leading-5 text-slate-200">
+          <span className="mt-1 block break-words font-medium leading-5 text-slate-200">
             {formatLocalDateTime(route.last_eta_utc, { timeZone })}
           </span>
         </span>
@@ -250,9 +318,8 @@ function CheckpointRow({
   data: PlanResponse
   timeZone: string
 }) {
-  const level = riskLabel(
-    checkpoint.risk_available ? checkpoint.risk_level : null,
-  )
+  const displayedLevel = displayedCheckpointRisk(checkpoint)
+  const level = riskLabel(displayedLevel)
   const placeLabel = checkpoint.is_start
     ? `Start — ${data.origin.label}`
     : checkpoint.is_destination
@@ -260,11 +327,13 @@ function CheckpointRow({
       : `Checkpoint ${checkpoint.index}`
 
   return (
-    <li className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+    <li className="min-w-0 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="text-sm font-medium text-slate-100">{placeLabel}</p>
-          <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+        <div className="min-w-0">
+          <p className="break-words text-sm font-medium text-slate-100">
+            {placeLabel}
+          </p>
+          <p className="mt-0.5 break-words font-mono text-[11px] leading-4 text-slate-500">
             {formatNumber(checkpoint.distance_miles, 1)} mi from start · owns{' '}
             {formatNumber(checkpoint.owned_miles, 1)} mi ·{' '}
             {checkpoint.latitude.toFixed(4)}, {checkpoint.longitude.toFixed(4)}
@@ -281,9 +350,7 @@ function CheckpointRow({
             aria-hidden="true"
             className="inline-block h-2 w-2 rounded-full"
             style={{
-              backgroundColor: riskColor(
-                checkpoint.risk_available ? checkpoint.risk_level : null,
-              ),
+              backgroundColor: riskColor(displayedLevel),
             }}
           />
           {level}
@@ -299,7 +366,7 @@ function CheckpointRow({
         </span>
       </div>
 
-      <p className="mt-2 text-xs leading-5 text-slate-300">
+      <p className="mt-2 break-words text-xs leading-5 text-slate-300">
         {checkpoint.risk_reason || 'No risk reason was returned for this checkpoint.'}
       </p>
     </li>
@@ -360,9 +427,9 @@ function HeatmapSection({
           </h2>
         </div>
         <p className="max-w-md text-xs leading-5 text-slate-400">
-          All routes are fitted on the map. Select a route card to highlight it
+          All routes are shown on the map. Select a route card to highlight it
           and show its checkpoint markers. The heatmap shows all route
-          corridors at the selected hour from departure.
+          corridors for the selected hour after departure.
         </p>
       </div>
 
@@ -406,8 +473,8 @@ function HeatmapSection({
           <span>+48 h</span>
         </div>
         <p className="mt-2 text-xs leading-5 text-slate-400">
-          Moving the slider updates the existing heatmap layer locally. It makes
-          no API requests and does not rebuild the map.
+          Drag the slider to preview corridor risk for each hour after
+          departure. The map updates instantly without starting a new plan.
         </p>
       </div>
 
@@ -504,7 +571,7 @@ function CheckpointTimeline({
 }) {
   if (!route) {
     return (
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 text-sm text-slate-400">
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 text-sm leading-6 text-slate-400 sm:p-6">
         Select a route to see its checkpoint timeline.
       </section>
     )
@@ -516,13 +583,13 @@ function CheckpointTimeline({
       className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-xl sm:p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-400">
             Checkpoint timeline
           </p>
           <h2
             id="checkpoint-timeline-heading"
-            className="mt-1 text-lg font-bold text-slate-50"
+            className="mt-1 break-words text-lg font-bold text-slate-50"
           >
             Route {route.route_id}
             {route.label ? ` — ${route.label}` : ''}
@@ -560,41 +627,38 @@ export function PlanResults({ data, timeZone }: PlanResultsProps) {
     data.routes.find((route) => route.route_id === selectedRouteId) ??
     data.routes[0] ??
     null
+  const warnings = useMemo(
+    () => plainLanguageWarnings(data.warnings),
+    [data.warnings],
+  )
 
   return (
-    <div className="mt-8 space-y-6" aria-live="polite">
-      <RecommendationPanel data={data} />
+    <div className="mt-6 space-y-5 sm:mt-8 sm:space-y-6">
+      <RecommendationPanel data={data} timeZone={timeZone} />
 
-      {data.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <section
           aria-labelledby="warnings-heading"
-          className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5"
         >
           <h2
             id="warnings-heading"
             className="text-sm font-semibold text-amber-100"
           >
-            Warnings
+            Route notes
           </h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-amber-100/90">
-            {data.warnings.map((warning, index) => (
-              <li key={`${index}-${warning}`}>{warning}</li>
+            {warnings.map((warning, index) => (
+              <li key={`${index}-${warning}`} className="break-words">
+                {warning}
+              </li>
             ))}
           </ul>
         </section>
       )}
 
-      <HeatmapSection
-        data={data}
-        selectedRouteId={selectedRouteId}
-        selectedHour={selectedHour}
-        onSelectedHourChange={setSelectedHour}
-        onSelectRoute={setSelectedRouteId}
-        timeZone={timeZone}
-      />
-
       <section aria-labelledby="routes-heading" className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-400">
               Route options
@@ -606,24 +670,44 @@ export function PlanResults({ data, timeZone }: PlanResultsProps) {
               Compare routes
             </h2>
           </div>
-          <p className="text-xs text-slate-400">
-            ETA times use your local timezone ({timeZone})
+          <p className="max-w-md text-xs leading-5 text-slate-400">
+            {data.routes.length > 0
+              ? `Select a route to highlight it on the map and show its checkpoints. ETA times use your local timezone (${timeZone}).`
+              : `ETA times use your local timezone (${timeZone}).`}
           </p>
         </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          {data.routes.map((route, index) => (
-            <RouteCard
-              key={route.route_id}
-              route={route}
-              index={index}
-              data={data}
-              timeZone={timeZone}
-              selected={route.route_id === selectedRouteId}
-              onSelect={setSelectedRouteId}
-            />
-          ))}
-        </div>
+        {data.routes.length === 0 ? (
+          <p
+            role="status"
+            className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 text-sm leading-6 text-slate-400 sm:p-6"
+          >
+            No route options were returned for this trip.
+          </p>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-3">
+            {data.routes.map((route, index) => (
+              <RouteCard
+                key={route.route_id}
+                route={route}
+                index={index}
+                data={data}
+                timeZone={timeZone}
+                selected={route.route_id === selectedRouteId}
+                onSelect={setSelectedRouteId}
+              />
+            ))}
+          </div>
+        )}
       </section>
+
+      <HeatmapSection
+        data={data}
+        selectedRouteId={selectedRouteId}
+        selectedHour={selectedHour}
+        onSelectedHourChange={setSelectedHour}
+        onSelectRoute={setSelectedRouteId}
+        timeZone={timeZone}
+      />
 
       <CheckpointTimeline
         route={selectedRoute}
@@ -631,19 +715,19 @@ export function PlanResults({ data, timeZone }: PlanResultsProps) {
         timeZone={timeZone}
       />
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 text-xs leading-6 text-slate-400">
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 text-xs leading-6 text-slate-400 sm:p-5">
         <h2 className="text-sm font-semibold text-slate-200">Trip details</h2>
-        <p className="mt-2">
+        <p className="mt-2 break-words">
           {data.origin.label} → {data.destination.label} · Load:{' '}
           {formatNumber(data.load_lbs, 1)} lb · Checkpoint interval:{' '}
           {data.checkpoint_interval_miles} mi
         </p>
-        <p className="mt-1">
+        <p className="mt-1 break-words">
           Departure: {formatLocalDateTime(data.departure_utc, { timeZone })} (
           {timeZone}) · Generated:{' '}
           {formatLocalDateTime(data.generated_at, { timeZone })} ({timeZone})
         </p>
-        <p className="mt-1">
+        <p className="mt-1 break-words">
           Server time: {formatNumber(data.elapsed_ms, 0)} ms · Uncompressed
           response size: {formatBytes(data.response_size_bytes)} · Geometry:{' '}
           {data.geometry_simplification.original_points} →{' '}

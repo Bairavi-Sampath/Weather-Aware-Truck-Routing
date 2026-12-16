@@ -1,5 +1,6 @@
 import type {
   HeatmapPoint,
+  PlanCheckpoint,
   RiskLevel,
   RouteMetrics,
 } from './api'
@@ -55,7 +56,23 @@ function emptyHeatByLevel(): Record<RiskLevel, HeatLatLng[]> {
 }
 
 export function riskColor(level: RiskLevel | null | undefined): string {
-  return level ? RISK_COLORS[level] : UNAVAILABLE_COLOR
+  return level && level in RISK_COLORS ? RISK_COLORS[level] : UNAVAILABLE_COLOR
+}
+
+/**
+ * Missing weather is always displayed as unavailable, even if a response
+ * contains a stale or inconsistent risk level alongside it.
+ */
+export function displayedCheckpointRisk(
+  checkpoint: Pick<
+    PlanCheckpoint,
+    'weather_available' | 'risk_available' | 'risk_level'
+  >,
+): RiskLevel | null {
+  if (!checkpoint.weather_available || !checkpoint.risk_available) {
+    return null
+  }
+  return checkpoint.risk_level
 }
 
 export function routeLineColor(index: number, isRecommended: boolean): string {

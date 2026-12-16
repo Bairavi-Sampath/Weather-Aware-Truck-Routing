@@ -11,6 +11,7 @@ import {
   type HeatLayerLike,
 } from '../lib/leafletHeat'
 import {
+  displayedCheckpointRisk,
   formatWeatherValue,
   heatDataForHour,
   heatLayerOptionsForLevel,
@@ -100,16 +101,13 @@ function createCheckpointPopup(
       `Snow: ${formatWeatherValue(checkpoint.weather.snowfall_inches, 'in')}`,
   )
 
-  const level = riskLabel(
-    checkpoint.risk_available ? checkpoint.risk_level : null,
-  )
+  const displayedLevel = displayedCheckpointRisk(checkpoint)
+  const level = riskLabel(displayedLevel)
   const riskLine = document.createElement('p')
   riskLine.className = 'wr-popup-risk'
   const swatch = document.createElement('span')
   swatch.className = 'wr-popup-swatch'
-  swatch.style.backgroundColor = riskColor(
-    checkpoint.risk_available ? checkpoint.risk_level : null,
-  )
+  swatch.style.backgroundColor = riskColor(displayedLevel)
   swatch.setAttribute('aria-hidden', 'true')
   const riskText = document.createElement('strong')
   riskText.textContent = `Risk level: ${level}`
@@ -338,9 +336,8 @@ export function TripMap({
     if (!route) return
 
     for (const checkpoint of route.checkpoints) {
-      const level = riskLabel(
-        checkpoint.risk_available ? checkpoint.risk_level : null,
-      )
+      const displayedLevel = displayedCheckpointRisk(checkpoint)
+      const level = riskLabel(displayedLevel)
       const isEndpoint = checkpoint.is_start || checkpoint.is_destination
       const marker = L.circleMarker(
         [checkpoint.latitude, checkpoint.longitude],
@@ -349,9 +346,7 @@ export function TripMap({
           radius: isEndpoint ? 8 : 5.5,
           color: '#f8fafc',
           weight: isEndpoint ? 2.5 : 1.5,
-          fillColor: riskColor(
-            checkpoint.risk_available ? checkpoint.risk_level : null,
-          ),
+          fillColor: riskColor(displayedLevel),
           fillOpacity: 0.95,
           opacity: 1,
         },
