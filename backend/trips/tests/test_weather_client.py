@@ -9,6 +9,8 @@ from django.test.utils import override_settings
 
 from trips.services import weather as weather_module
 from trips.services.weather import (
+    ForecastWindow,
+    OPEN_METEO_MAX_FORECAST_HOURS,
     WeatherClient,
     WeatherInputError,
     WeatherInvalidResponse,
@@ -16,6 +18,7 @@ from trips.services.weather import (
     WeatherRateLimited,
     WeatherTimeout,
     WeatherUnavailable,
+    compute_forecast_window,
 )
 
 TEST_BASE_URL = "https://api.open-meteo.com/v1/forecast"
@@ -256,6 +259,104 @@ class WeatherClientTests(SimpleTestCase):
         expected = {str(lat) for lat, _ in coordinates}
         self.assertEqual(latitudes, expected)
 
+    def test_fetch_with_forecast_window_sends_range_and_keys_cache_by_range(self):
+        payload_a = [
+            location_payload(
+                47.59,
+                -122.32,
+                ["2026-12-16T13:00", "2026-12-16T14:00"],
+                [5.2, 4.0],
+                [0.0, 0.0],
+                [0.0, 0.0],
+                [0.0, 0.0],
+            )
+        ]
+        payload_b = [
+            location_payload(
+                47.59,
+                -122.32,
+                [
+                    "2026-12-16T13:00",
+                    "2026-12-16T14:00",
+                    "2026-12-16T15:00",
+                ],
+                [5.2, 4.0, 3.0],
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+            )
+        ]
+        window_a = ForecastWindow(
+            start_hour=gmt(2026, 12, 16, 13),
+            end_hour=gmt(2026, 12, 16, 14),
+            hours=2,
+            required_end=gmt(2026, 12, 16, 13, 30),
+        )
+        window_b = ForecastWindow(
+            start_hour=gmt(2026, 12, 16, 13),
+            end_hour=gmt(2026, 12, 16, 15),
+            hours=3,
+            required_end=gmt(2026, 12, 16, 14, 30),
+        )
+        client, session = make_client([payload_a, payload_b])
+
+        first = client.fetch_hourly([SEATTLE], forecast_window=window_a)
+        second = client.fetch_hourly([SEATTLE], forecast_window=window_b)
+        cached_first = client.fetch_hourly([SEATTLE], forecast_window=window_a)
+
+        self.assertEqual(len(session.calls), 2)
+        params_a = session.calls[0]["params"]
+        self.assertEqual(params_a["start_hour"], "2026-12-16T13:00")
+        self.assertEqual(params_a["end_hour"], "2026-12-16T14:00")
+        self.assertNotIn("forecast_hours", params_a)
+        params_b = session.calls[1]["params"]
+        self.assertEqual(params_b["start_hour"], "2026-12-16T13:00")
+        self.assertEqual(params_b["end_hour"], "2026-12-16T15:00")
+        self.assertEqual(len(first[0].hours), 2)
+        self.assertEqual(len(second[0].hours), 3)
+        self.assertEqual(len(cached_first[0].hours), 2)
+
+    def test_fetch_rejects_forecast_window_over_16_days(self):
+        window = ForecastWindow(
+            start_hour=gmt(2026, 12, 16, 13),
+            end_hour=gmt(2026, 12, 16, 13) + timedelta(hours=384),
+            hours=385,
+            required_end=gmt(2026, 12, 16, 13) + timedelta(hours=384),
+        )
+        client, session = make_client([])
+
+        with self.assertRaises(WeatherInputError) as ctx:
+            client.fetch_hourly([SEATTLE], forecast_window=window)
+
+        self.assertIn("16-day", ctx.exception.message)
+        self.assertEqual(len(session.calls), 0)
+
+    def test_fetch_rejects_both_forecast_hours_and_window(self):
+        window = ForecastWindow(
+            start_hour=gmt(2026, 12, 16, 13),
+            end_hour=gmt(2026, 12, 16, 14),
+            hours=2,
+            required_end=gmt(2026, 12, 16, 13, 30),
+        )
+        client, session = make_client([])
+
+        with self.assertRaises(WeatherInputError):
+            client.fetch_hourly(
+                [SEATTLE], forecast_hours=2, forecast_window=window
+            )
+
+        self.assertEqual(len(session.calls), 0)
+
+    def test_fetch_rejects_forecast_hours_over_16_days(self):
+        client, session = make_client([])
+
+        with self.assertRaises(WeatherInputError):
+            client.fetch_hourly(
+                [SEATTLE], forecast_hours=OPEN_METEO_MAX_FORECAST_HOURS + 1
+            )
+
+        self.assertEqual(len(session.calls), 0)
+
     # --------------------------------------------------------------- weather_at
 
     def _point(self, times, winds, rains, showers, snowfalls) -> WeatherPoint:
@@ -430,3 +531,107 @@ class WeatherClientTests(SimpleTestCase):
 
         with self.assertRaises(WeatherInvalidResponse):
             client.fetch_hourly([SEATTLE])
+
+
+class ForecastWindowTests(SimpleTestCase):
+    def test_forecast_window_covers_departure_plus_48_hours(self):
+        now = gmt(2026, 12, 16, 13, 20)
+        departure = gmt(2026, 12, 19, 13)
+
+        window = compute_forecast_window(departure, now=now)
+
+        self.assertEqual(window.start_hour, gmt(2026, 12, 16, 13))
+        # Departure + 48 hours is Dec 21 13:00, inclusive.
+        self.assertEqual(window.end_hour, gmt(2026, 12, 21, 13))
+        self.assertEqual(window.required_end, gmt(2026, 12, 21, 13))
+        self.assertEqual(window.hours, 121)
+
+    def test_forecast_window_rounds_required_end_up_to_full_hour(self):
+        now = gmt(2026, 12, 16, 13, 20)
+        departure = gmt(2026, 12, 19, 15, 30)
+
+        window = compute_forecast_window(departure, now=now)
+
+        self.assertEqual(window.required_end, gmt(2026, 12, 21, 15, 30))
+        self.assertEqual(window.end_hour, gmt(2026, 12, 21, 16))
+        # Dec 16 13:00 through Dec 21 16:00 inclusive = 124 hours.
+        self.assertEqual(window.hours, 124)
+
+    def test_forecast_window_uses_later_last_route_eta(self):
+        now = gmt(2026, 12, 16, 13)
+        departure = gmt(2026, 12, 19, 13)
+        last_eta = gmt(2026, 12, 22, 2, 15)
+
+        window = compute_forecast_window(
+            departure, last_route_eta=last_eta, now=now
+        )
+
+        self.assertEqual(window.required_end, last_eta)
+        self.assertEqual(window.end_hour, gmt(2026, 12, 22, 3))
+        self.assertEqual(window.hours, 135)
+
+    def test_forecast_window_covers_route_longer_than_48_hours(self):
+        now = gmt(2026, 12, 16, 13)
+        departure = gmt(2026, 12, 17, 8)
+        last_eta = departure + timedelta(hours=60)
+
+        window = compute_forecast_window(
+            departure, last_route_eta=last_eta, now=now
+        )
+
+        self.assertEqual(window.required_end, last_eta)
+        self.assertEqual(window.end_hour, last_eta)
+
+    def test_forecast_window_allows_exact_16_day_horizon(self):
+        now = gmt(2026, 12, 16, 13)
+        departure = now + timedelta(hours=OPEN_METEO_MAX_FORECAST_HOURS - 1 - 48)
+
+        window = compute_forecast_window(departure, now=now)
+
+        self.assertEqual(window.hours, OPEN_METEO_MAX_FORECAST_HOURS)
+        self.assertEqual(window.end_hour, now + timedelta(hours=383))
+
+    def test_forecast_window_rejects_departure_beyond_16_day_horizon(self):
+        now = gmt(2026, 12, 16, 13)
+        departure = now + timedelta(hours=OPEN_METEO_MAX_FORECAST_HOURS - 48)
+
+        with self.assertRaises(WeatherInputError) as ctx:
+            compute_forecast_window(departure, now=now)
+
+        message = ctx.exception.message
+        self.assertIn("too far in the future", message)
+        self.assertIn("384", message)
+        self.assertIn("16 days", message)
+
+    def test_forecast_window_rejects_last_eta_before_departure(self):
+        now = gmt(2026, 12, 16, 13)
+        departure = gmt(2026, 12, 17, 8)
+
+        with self.assertRaises(WeatherInputError):
+            compute_forecast_window(
+                departure,
+                last_route_eta=departure - timedelta(minutes=1),
+                now=now,
+            )
+
+    def test_forecast_window_rejects_past_departure(self):
+        now = gmt(2026, 12, 16, 13)
+
+        with self.assertRaises(WeatherInputError) as ctx:
+            compute_forecast_window(
+                gmt(2026, 12, 16, 12, 59), now=now
+            )
+
+        self.assertIn("past", ctx.exception.message)
+
+    def test_forecast_window_converts_offset_to_utc(self):
+        now = gmt(2026, 12, 16, 13)
+        departure = datetime(
+            2026, 12, 19, 18, tzinfo=timezone(timedelta(hours=5))
+        )
+
+        window = compute_forecast_window(departure, now=now)
+
+        # 18:00 at UTC+5 is 13:00 UTC.
+        self.assertEqual(window.required_end, gmt(2026, 12, 21, 13))
+        self.assertEqual(window.hours, 121)

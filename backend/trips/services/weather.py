@@ -25,6 +25,9 @@ from django.core.cache import cache
 WEATHER_BASE_URL = "https://api.open-meteo.com/v1/forecast"
 HOURLY_VARIABLES = ("wind_speed_10m", "rain", "showers", "snowfall")
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+OPEN_METEO_MAX_FORECAST_DAYS = 16
+OPEN_METEO_MAX_FORECAST_HOURS = OPEN_METEO_MAX_FORECAST_DAYS * 24  # 384
+WEATHER_HORIZON_HOURS = 48
 
 # Preceding-hour totals refer to the hour ending at the requested timestamp.
 # Wind is sampled at the nearest hour.
@@ -90,6 +93,16 @@ class WeatherPoint:
     hours: list[WeatherHour]
 
 
+@dataclass(frozen=True)
+class ForecastWindow:
+    """Inclusive hourly range requested from Open-Meteo (all UTC)."""
+
+    start_hour: datetime
+    end_hour: datetime
+    hours: int
+    required_end: datetime
+
+
 def _utc(value: datetime) -> datetime:
     """Return a timezone-aware UTC datetime (naive values are treated as GMT)."""
     if value.tzinfo is None:
@@ -138,20 +151,104 @@ def _combine_rain(rain: Any, showers: Any) -> float | None:
     return rain_value + showers_value
 
 
+def compute_forecast_window(
+    departure: datetime,
+    *,
+    last_route_eta: datetime | None = None,
+    now: datetime | None = None,
+) -> ForecastWindow:
+    """Return the hourly Open-Meteo range needed for a trip.
+
+    The range starts at the current UTC hour and ends at the hour containing the
+    later of ``last_route_eta`` and ``departure + 48 hours``. It is inclusive,
+    capped at Open-Meteo's 384-hour (16-day) forecast horizon.
+    """
+
+    if not isinstance(departure, datetime):
+        raise WeatherInputError("departure must be a datetime.")
+    departure_utc = _utc(departure)
+    now_utc = _utc(now) if now is not None else datetime.now(timezone.utc)
+    if departure_utc < now_utc:
+        raise WeatherInputError("Departure time cannot be in the past.")
+
+    if last_route_eta is not None:
+        if not isinstance(last_route_eta, datetime):
+            raise WeatherInputError("last_route_eta must be a datetime.")
+        last_eta_utc = _utc(last_route_eta)
+        if last_eta_utc < departure_utc:
+            raise WeatherInputError("last_route_eta cannot be before departure.")
+    else:
+        last_eta_utc = departure_utc
+
+    required_end = max(
+        departure_utc + timedelta(hours=WEATHER_HORIZON_HOURS), last_eta_utc
+    )
+    start_hour = _floor_to_hour(now_utc)
+    end_hour = _ceil_to_hour(required_end)
+    hours = int((end_hour - start_hour).total_seconds() // 3600) + 1
+    if hours > OPEN_METEO_MAX_FORECAST_HOURS:
+        raise WeatherInputError(
+            "Departure is too far in the future for the weather forecast: the "
+            f"trip's last ETA and 48-hour weather window need {hours} hours, but "
+            f"Open-Meteo provides at most {OPEN_METEO_MAX_FORECAST_HOURS} hours "
+            f"({OPEN_METEO_MAX_FORECAST_DAYS} days) from now. Choose an earlier "
+            "departure."
+        )
+
+    return ForecastWindow(
+        start_hour=start_hour,
+        end_hour=end_hour,
+        hours=hours,
+        required_end=required_end,
+    )
+
+
+def _normalize_window(window: ForecastWindow) -> tuple[datetime, datetime, int]:
+    if not isinstance(window, ForecastWindow):
+        raise WeatherInputError("forecast_window must be a ForecastWindow.")
+    start_hour = _utc(window.start_hour)
+    end_hour = _utc(window.end_hour)
+    if start_hour != _floor_to_hour(start_hour) or end_hour != _floor_to_hour(end_hour):
+        raise WeatherInputError("Forecast window hours must be aligned to the hour.")
+    if end_hour < start_hour:
+        raise WeatherInputError("Forecast window end must not be before its start.")
+    hours = int((end_hour - start_hour).total_seconds() // 3600) + 1
+    if int(window.hours) != hours:
+        raise WeatherInputError(
+            "Forecast window hours do not match its start and end hours."
+        )
+    if hours > OPEN_METEO_MAX_FORECAST_HOURS:
+        raise WeatherInputError(
+            f"Forecast window exceeds Open-Meteo's {OPEN_METEO_MAX_FORECAST_DAYS}-day "
+            f"({OPEN_METEO_MAX_FORECAST_HOURS}-hour) limit."
+        )
+    return start_hour, end_hour, hours
+
+
 def _cache_key(
-    coordinates: Sequence[tuple[float, float]], forecast_hours: int
+    coordinates: Sequence[tuple[float, float]],
+    forecast_hours: int,
+    *,
+    forecast_start: datetime | None = None,
+    forecast_end: datetime | None = None,
 ) -> str:
     payload = json.dumps(
         {
-            "version": 1,
+            "version": 2,
             "forecast_hours": forecast_hours,
+            "forecast_start": (
+                forecast_start.isoformat() if forecast_start is not None else None
+            ),
+            "forecast_end": (
+                forecast_end.isoformat() if forecast_end is not None else None
+            ),
             "coordinates": [tuple(map(float, point)) for point in coordinates],
         },
         sort_keys=True,
         separators=(",", ":"),
     )
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    return f"weatherroute:weather:v1:{digest}"
+    return f"weatherroute:weather:v2:{digest}"
 
 
 class WeatherClient:
@@ -185,33 +282,61 @@ class WeatherClient:
         coordinates: Sequence[tuple[float, float]],
         *,
         forecast_hours: int | None = None,
+        forecast_window: ForecastWindow | None = None,
     ) -> list[WeatherPoint]:
         """Fetch hourly weather for many coordinates in as few requests as
         possible, honoring a 30-minute cache.
 
-        `forecast_hours` defaults to the project setting. Values missing from
-        the payload are `None` (unavailable), never zero.
+        Pass ``forecast_window`` to request an exact inclusive UTC range, or
+        ``forecast_hours`` to request a number of hours from the current hour.
+        Values missing from the payload are ``None`` (unavailable), never zero.
         """
 
         points = [tuple(map(float, point)) for point in coordinates]
         if not points:
             raise WeatherInputError("At least one coordinate is required.")
-        hours = (
-            self._default_forecast_hours()
-            if forecast_hours is None
-            else int(forecast_hours)
-        )
-        if hours <= 0:
-            raise WeatherInputError("forecast_hours must be greater than zero.")
+        start_hour: datetime | None = None
+        end_hour: datetime | None = None
+        if forecast_window is not None:
+            if forecast_hours is not None:
+                raise WeatherInputError(
+                    "Provide either forecast_hours or forecast_window, not both."
+                )
+            start_hour, end_hour, hours = _normalize_window(forecast_window)
+        else:
+            hours = (
+                self._default_forecast_hours()
+                if forecast_hours is None
+                else int(forecast_hours)
+            )
+            if hours <= 0:
+                raise WeatherInputError("forecast_hours must be greater than zero.")
+            if hours > OPEN_METEO_MAX_FORECAST_HOURS:
+                raise WeatherInputError(
+                    f"forecast_hours must be at most {OPEN_METEO_MAX_FORECAST_HOURS} "
+                    f"({OPEN_METEO_MAX_FORECAST_DAYS} days)."
+                )
 
-        cache_key = _cache_key(points, hours)
+        cache_key = _cache_key(
+            points,
+            hours,
+            forecast_start=start_hour,
+            forecast_end=end_hour,
+        )
         cached = cache.get(cache_key)
         if cached is not None:
             return [self._deserialize_point(entry) for entry in cached]
 
         results: list[WeatherPoint] = []
         for chunk in self._chunks(points, self._max_coordinates_per_request):
-            results.extend(self._fetch_chunk(chunk, hours))
+            results.extend(
+                self._fetch_chunk(
+                    chunk,
+                    hours,
+                    start_hour=start_hour,
+                    end_hour=end_hour,
+                )
+            )
 
         serializable = [self._serialize_point(point) for point in results]
         cache.set(cache_key, serializable, timeout=self._cache_ttl_seconds)
@@ -233,19 +358,27 @@ class WeatherClient:
         self,
         coordinates: Sequence[tuple[float, float]],
         forecast_hours: int,
+        *,
+        start_hour: datetime | None = None,
+        end_hour: datetime | None = None,
     ) -> list[WeatherPoint]:
+        params: dict[str, Any] = {
+            "latitude": ",".join(str(lat) for lat, _ in coordinates),
+            "longitude": ",".join(str(lon) for _, lon in coordinates),
+            "hourly": ",".join(HOURLY_VARIABLES),
+            "wind_speed_unit": "mph",
+            "precipitation_unit": "inch",
+            "timezone": "GMT",
+        }
+        if start_hour is not None and end_hour is not None:
+            params["start_hour"] = start_hour.strftime("%Y-%m-%dT%H:%M")
+            params["end_hour"] = end_hour.strftime("%Y-%m-%dT%H:%M")
+        else:
+            params["forecast_hours"] = forecast_hours
         payload = self._request(
             "GET",
             kind="forecast",
-            params={
-                "latitude": ",".join(str(lat) for lat, _ in coordinates),
-                "longitude": ",".join(str(lon) for _, lon in coordinates),
-                "hourly": ",".join(HOURLY_VARIABLES),
-                "wind_speed_unit": "mph",
-                "precipitation_unit": "inch",
-                "timezone": "GMT",
-                "forecast_hours": forecast_hours,
-            },
+            params=params,
         )
 
         entries = payload if isinstance(payload, list) else [payload]
