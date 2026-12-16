@@ -22,11 +22,13 @@ vi.mock('./components/TripMap', async () => {
   const React = await import('react')
   return {
     TripMap: (props: {
+      data: PlanResponse | null
       selectedRouteId: string | null
       selectedHour: number
     }) =>
       React.createElement('div', {
         'data-testid': 'trip-map',
+        'data-has-plan': String(Boolean(props.data)),
         'data-selected-route': props.selectedRouteId ?? '',
         'data-selected-hour': String(props.selectedHour),
       }),
@@ -463,6 +465,13 @@ describe('App planning form', () => {
     vi.stubGlobal('fetch', fetchMock)
     renderApp()
 
+    const initialMap = container.querySelector(
+      '[data-testid="trip-map"]',
+    ) as HTMLElement | null
+    expect(initialMap).toBeTruthy()
+    expect(initialMap!.dataset.hasPlan).toBe('false')
+    expect(container.textContent).toContain('Risk legend')
+
     await choosePlace(container, 'Origin', 'Seattle, WA', 'Seattle, WA, USA')
     await choosePlace(
       container,
@@ -571,25 +580,25 @@ describe('App planning form', () => {
       'Average risk and risk-level miles are unavailable',
     )
     expect(text).toContain('Unavailable')
-    expect(text).toContain('Departure:')
-    expect(text).toContain(`(${timeZone})`)
-    expect(text).toContain('2.0 KB')
-    expect(text).toContain('Uncompressed response size')
-    expect(text).toMatch(/4,?322 ms/)
     expect(text).toContain('Heatmap forecast: departure + 0 h')
     expect(text).toContain('Risk legend')
     expect(text).toContain('OpenStreetMap')
     expect(text).toContain('openrouteservice')
     expect(text).toContain('Open-Meteo')
-    expect(text).not.toContain(
-      'Map and corridor heatmap will be added in the next step.',
-    )
+    expect(text).not.toContain('47.6062')
+    expect(text).not.toContain('-122.3321')
+    expect(text).not.toContain('45.5231')
+    expect(text).not.toContain('-122.6765')
+    expect(text).not.toContain('Uncompressed response size')
+    expect(text).not.toContain('Django API')
+    expect(text).not.toContain('Geometry:')
     expect(text).not.toContain('Planning your trip…')
 
     const map = container.querySelector(
       '[data-testid="trip-map"]',
     ) as HTMLElement | null
     expect(map).toBeTruthy()
+    expect(map!.dataset.hasPlan).toBe('true')
     expect(map!.dataset.selectedRoute).toBe('A')
     expect(map!.dataset.selectedHour).toBe('0')
 
@@ -643,10 +652,27 @@ describe('App planning form', () => {
     expect(container.textContent).toContain(
       'Route B — Longer alternative',
     )
+    const timelineToggle = container.querySelector(
+      'button[aria-controls="checkpoint-timeline-panel"]',
+    ) as HTMLButtonElement | null
+    expect(timelineToggle).toBeTruthy()
+    expect(timelineToggle!.getAttribute('aria-expanded')).toBe('false')
+    expect(container.textContent).not.toContain(
+      'Weather data is unavailable: wind speed missing.',
+    )
+
+    act(() => {
+      timelineToggle!.click()
+    })
+    await waitForUi()
+
+    expect(timelineToggle!.getAttribute('aria-expanded')).toBe('true')
+    expect(container.textContent).toContain(`(${timeZone})`)
     expect(container.textContent).toContain('Unavailable')
     expect(container.textContent).toContain(
       'Weather data is unavailable: wind speed missing.',
     )
+    expect(container.textContent).not.toContain('owns ')
     expect(fetchMock.mock.calls.length).toBe(callsBeforeSlider)
   })
 
@@ -695,7 +721,10 @@ describe('App planning form', () => {
     const text = container.textContent ?? ''
     expect(text).toContain('Could not plan the trip')
     expect(text).toContain('The routing service is temporarily unavailable.')
-    expect(text).toContain('HTTP 502 · ors_unavailable · Retry-After: 5')
+    expect(text).toContain('Wait about 5 seconds before trying again.')
+    expect(text).not.toContain('HTTP 502')
+    expect(text).not.toContain('ors_unavailable')
+    expect(text).not.toContain('Retry-After:')
     expect(text).toContain('If the server was asleep, wait a moment')
   })
 
@@ -809,6 +838,13 @@ describe('App planning form', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     renderApp()
+
+    const initialMap = container.querySelector(
+      '[data-testid="trip-map"]',
+    ) as HTMLElement | null
+    expect(initialMap).toBeTruthy()
+    expect(initialMap!.dataset.hasPlan).toBe('false')
+    expect(container.textContent).toContain('Risk legend')
 
     await choosePlace(container, 'Origin', 'Seattle, WA', 'Seattle, WA, USA')
     await choosePlace(

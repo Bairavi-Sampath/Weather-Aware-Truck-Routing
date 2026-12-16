@@ -102,25 +102,22 @@ export function PlaceSearch({
   if (selected) {
     return (
       <div>
-        <p className="text-sm font-medium text-slate-200">{label}</p>
-        <div className="mt-2 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 sm:p-4">
-          <p className="break-words text-sm font-medium text-slate-100">
+        <p className="text-xs font-medium text-slate-300">{label}</p>
+        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/5 px-3 py-2">
+          <p className="min-w-0 break-words text-sm font-medium text-slate-100">
             {selected.label}
-          </p>
-          <p className="mt-1 font-mono text-xs text-slate-400">
-            {selected.lat.toFixed(5)}, {selected.lon.toFixed(5)}
           </p>
           <button
             type="button"
             onClick={handleChangePlace}
             disabled={disabled}
-            className="mt-3 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Change {label.toLowerCase()}
           </button>
         </div>
         {error && (
-          <p id={errorId} role="alert" className="mt-2 text-xs text-rose-300">
+          <p id={errorId} role="alert" className="mt-1.5 text-xs text-rose-300">
             {error}
           </p>
         )}
@@ -136,11 +133,11 @@ export function PlaceSearch({
     <div>
       <label
         htmlFor={inputId}
-        className="block text-sm font-medium text-slate-200"
+        className="block text-xs font-medium text-slate-300"
       >
         {label}
       </label>
-      <div className="mt-2 flex gap-2">
+      <div className="mt-1.5 flex gap-2">
         <input
           id={inputId}
           type="text"
@@ -168,14 +165,14 @@ export function PlaceSearch({
           type="button"
           onClick={runSearch}
           disabled={disabled || searching}
-          className="shrink-0 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="shrink-0 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
         >
           {searching ? 'Searching…' : 'Search'}
         </button>
       </div>
 
       {(searchError || error) && (
-        <p id={errorId} role="alert" className="mt-2 text-xs leading-5 text-rose-300">
+        <p id={errorId} role="alert" className="mt-1.5 text-xs leading-5 text-rose-300">
           {searchError ?? error}
         </p>
       )}
@@ -192,7 +189,7 @@ export function PlaceSearch({
       {results.length > 0 && (
         <ul
           aria-label={`${label} search results`}
-          className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-1"
+          className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-1"
         >
           {results.map((result, index) => (
             <li key={`${result.id ?? 'place'}-${result.lat}-${result.lon}-${index}`}>
@@ -204,10 +201,6 @@ export function PlaceSearch({
               >
                 <span className="block break-words font-medium">
                   {result.label}
-                </span>
-                <span className="mt-0.5 block font-mono text-[11px] text-slate-500">
-                  {result.lat.toFixed(4)}, {result.lon.toFixed(4)}
-                  {result.layer ? ` · ${result.layer}` : ''}
                 </span>
               </button>
             </li>

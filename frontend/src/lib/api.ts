@@ -225,7 +225,7 @@ export function apiUrl(path: string): string {
 
 async function errorFromResponse(response: Response): Promise<ApiError> {
   let code = 'http_error'
-  let message = `Request failed with HTTP ${response.status}.`
+  let message = 'The request could not be completed. Please try again.'
   try {
     const payload = (await response.json()) as {
       error?: { code?: unknown; message?: unknown }
@@ -291,7 +291,7 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   })
 
   if (!response.ok) {
-    throw new Error(`Health check failed with HTTP ${response.status}.`)
+    throw new Error('The service health check failed.')
   }
 
   const payload = (await response.json()) as HealthResponse

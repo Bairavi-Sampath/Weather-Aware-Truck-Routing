@@ -448,14 +448,14 @@ describe('TripMap', () => {
 
   function renderMap(
     props: Partial<{
-      data: PlanResponse
+      data: PlanResponse | null
       selectedRouteId: string | null
       selectedHour: number
       timeZone: string
       onSelectRoute: (routeId: string) => void
     }> = {},
   ) {
-    const data = props.data ?? fixture
+    const data = props.data === undefined ? fixture : props.data
     act(() => {
       root.render(
         <TripMap
@@ -649,5 +649,20 @@ describe('TripMap', () => {
     expect(popupText).toContain('Snow: Missing')
     expect(popupText).toContain('Risk level: Unavailable')
     expect(popupText).not.toContain('Risk level: Low')
+  })
+
+  it('renders a full-height empty map on initial load when data is null', async () => {
+    renderMap({ data: null, selectedRouteId: null, selectedHour: 0 })
+    await flushEffects()
+
+    expect(fake.state.maps).toHaveLength(1)
+    expect(fake.state.maps[0].options.zoom).toBe(4)
+    expect(fake.state.polylines).toHaveLength(0)
+    expect(fake.state.markers).toHaveLength(0)
+    expect(fake.state.fitBoundsCalls).toHaveLength(0)
+    expect(fake.state.heatLayers).toHaveLength(5)
+    for (const layer of fake.state.heatLayers) {
+      expect(layer.latlngs).toEqual([])
+    }
   })
 })

@@ -23,12 +23,15 @@ import {
 import { formatLocalDateTime, formatNumber, riskLabel } from '../lib/planForm'
 
 interface TripMapProps {
-  data: PlanResponse
+  data: PlanResponse | null
   selectedRouteId: string | null
   selectedHour: number
   timeZone: string
   onSelectRoute: (routeId: string) => void
 }
+
+const DEFAULT_CENTER: [number, number] = [39.8283, -98.5795]
+const DEFAULT_ZOOM = 4
 
 const OSM_TILES = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 const MAP_ATTRIBUTION =
@@ -80,7 +83,7 @@ function createCheckpointPopup(
   appendPopupLine(
     container,
     'wr-popup-meta',
-    `${formatNumber(checkpoint.distance_miles, 1)} mi from start · owns ${formatNumber(checkpoint.owned_miles, 1)} mi`,
+    `${formatNumber(checkpoint.distance_miles, 1)} mi from start`,
   )
 
   const etaLine = document.createElement('p')
@@ -139,16 +142,16 @@ export function TripMap({
   const heatLayersRef = useRef<Partial<Record<RiskLevel, HeatLayerLike>> | null>(
     null,
   )
-  const initialCenterRef = useRef<[number, number]>([
-    data.origin.lat,
-    data.origin.lon,
-  ])
+  const initialCenterRef = useRef<[number, number]>(
+    data ? [data.origin.lat, data.origin.lon] : DEFAULT_CENTER,
+  )
+  const initialZoomRef = useRef<number>(data ? 6 : DEFAULT_ZOOM)
   const onSelectRouteRef = useRef(onSelectRoute)
   const [heatError, setHeatError] = useState<string | null>(null)
 
   const heatData = useMemo(
-    () => heatDataForHour(data.heatmap_points, selectedHour),
-    [data.heatmap_points, selectedHour],
+    () => heatDataForHour(data?.heatmap_points ?? [], selectedHour),
+    [data, selectedHour],
   )
   const heatDataRef = useRef<HeatDataForHour>(heatData)
 
@@ -172,7 +175,7 @@ export function TripMap({
 
     const map = L.map(container, {
       center: initialCenterRef.current,
-      zoom: 6,
+      zoom: initialZoomRef.current,
       minZoom: 3,
       worldCopyJump: true,
     })
@@ -248,7 +251,7 @@ export function TripMap({
   // provided. Selection and slider changes do not refit the map.
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return
+    if (!map || !data) return
     const coordinates: L.LatLngTuple[] = []
     for (const route of data.routes) {
       for (const [latitude, longitude] of route.geometry.coordinates) {
@@ -260,13 +263,22 @@ export function TripMap({
     if (coordinates.length === 0) return
     const bounds = L.latLngBounds(coordinates)
     if (!bounds.isValid()) return
-    map.fitBounds(bounds, { padding: [28, 28], maxZoom: 12 })
+    map.fitBounds(bounds, {
+      paddingTopLeft: [28, 28],
+      paddingBottomRight: [28, 120],
+      maxZoom: 12,
+    })
   }, [data])
 
   // Create the route polylines for the plan.
   useEffect(() => {
     const group = routeGroupRef.current
     if (!group) return
+    if (!data) {
+      group.clearLayers()
+      routeLinesRef.current = []
+      return
+    }
     const entries: RouteLineEntry[] = []
     data.routes.forEach((route, index) => {
       const coordinates = route.geometry.coordinates.map(
@@ -329,6 +341,7 @@ export function TripMap({
     const group = checkpointGroupRef.current
     if (!group) return
     group.clearLayers()
+    if (!data) return
 
     const route = data.routes.find(
       (item) => item.route_id === selectedRouteId,
@@ -381,17 +394,17 @@ export function TripMap({
   }, [data, selectedRouteId, timeZone])
 
   return (
-    <div className="relative">
+    <div className="relative h-full w-full">
       <div
         ref={containerRef}
         role="region"
         aria-label="Map showing all routes, checkpoint risk markers, and the corridor heatmap"
-        className="h-[380px] min-h-[320px] w-full overflow-hidden rounded-xl border border-slate-800 bg-slate-950 sm:h-[480px] lg:h-[560px]"
+        className="h-full w-full bg-slate-950"
       />
       {heatError && (
         <p
           role="status"
-          className="absolute bottom-3 left-1/2 z-[500] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-lg border border-amber-500/40 bg-slate-950/95 px-3 py-2 text-xs text-amber-100 shadow-lg"
+          className="absolute top-3 left-1/2 z-[650] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-lg border border-amber-500/40 bg-slate-950/95 px-3 py-2 text-xs text-amber-100 shadow-lg"
         >
           {heatError}
         </p>
