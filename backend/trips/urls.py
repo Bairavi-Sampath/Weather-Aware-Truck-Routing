@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import directions, geocode, health, routes
+from .views import directions, geocode, health, routes, trip_plan
 
 urlpatterns = [
     path("health/", health, name="health"),
@@ -10,4 +10,6 @@ urlpatterns = [
     path("directions", directions),
     path("routes/", routes, name="routes"),
     path("routes", routes),
+    path("trips/plan/", trip_plan, name="trip_plan"),
+    path("trips/plan", trip_plan),
 ]

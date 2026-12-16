@@ -7,7 +7,10 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from .services.ors import OrsClient, OrsError, OrsInputError, parse_lat_lon
+from .services.plan import plan_trip
+from .services.plan_sampling import PlanInputError
 from .services.route_generator import generate_routes
+from .services.weather import WeatherError
 
 
 def get_ors_client() -> OrsClient:
@@ -19,7 +22,9 @@ def get_ors_client() -> OrsClient:
     )
 
 
-def _error_response(error: OrsError) -> JsonResponse:
+def _error_response(
+    error: OrsError | WeatherError | PlanInputError,
+) -> JsonResponse:
     response = JsonResponse(
         {
             "error": {
@@ -29,8 +34,9 @@ def _error_response(error: OrsError) -> JsonResponse:
         },
         status=error.http_status,
     )
-    if error.retry_after is not None:
-        response["Retry-After"] = str(error.retry_after)
+    retry_after = getattr(error, "retry_after", None)
+    if retry_after is not None:
+        response["Retry-After"] = str(retry_after)
     return response
 
 
@@ -143,3 +149,44 @@ def routes(request):
         return _error_response(error)
 
     return JsonResponse(result)
+
+
+@csrf_exempt
+@require_POST
+def trip_plan(request):
+    try:
+        payload = json.loads(request.body)
+    except (TypeError, ValueError, UnicodeDecodeError):
+        return JsonResponse(
+            {
+                "error": {
+                    "code": "invalid_json",
+                    "message": "Request body must be valid JSON.",
+                }
+            },
+            status=400,
+        )
+
+    if not isinstance(payload, dict):
+        return _error_response(
+            OrsInputError("Request body must be a JSON object.")
+        )
+
+    interval = payload.get("interval_miles")
+    if interval is None and "interval" in payload:
+        interval = payload.get("interval")
+
+    try:
+        result = plan_trip(
+            payload.get("origin"),
+            payload.get("destination"),
+            payload.get("departure"),
+            payload.get("load_lbs"),
+            interval,
+            ors_client_factory=get_ors_client,
+        )
+    except (OrsError, WeatherError, PlanInputError) as error:
+        return _error_response(error)
+
+    # Compact JSON keeps the response's self-reported byte size exact.
+    return JsonResponse(result, json_dumps_params={"separators": (",", ":")})
