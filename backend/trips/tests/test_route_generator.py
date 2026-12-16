@@ -89,6 +89,32 @@ def slow_responder(coordinates, call_index):
     return make_route(points, indices, duration_factor=factor)
 
 
+def very_slow_responder(coordinates, call_index):
+    points, indices = straight_line(coordinates)
+    factor = 2.0 if len(coordinates) == 3 else 1.0
+    return make_route(points, indices, duration_factor=factor)
+
+
+def along_track_fraction(origin, waypoint, destination):
+    points, _ = straight_line([origin, destination])
+    cumulative = generator._cumulative_distances(points)
+    nearest = min(
+        range(len(points)),
+        key=lambda index: generator.haversine_m(points[index], waypoint),
+    )
+    return cumulative[nearest] / cumulative[-1]
+
+
+def position_aware_responder(coordinates, call_index):
+    points, indices = straight_line(coordinates)
+    if len(coordinates) != 3:
+        return make_route(points, indices)
+    origin, waypoint, destination = coordinates
+    fraction = along_track_fraction(origin, waypoint, destination)
+    factor = 1.6 if abs(fraction - 0.5) > 0.15 else 2.0
+    return make_route(points, indices, duration_factor=factor)
+
+
 def same_line_responder(coordinates, call_index):
     direct_points, direct_indices = straight_line([ORIGIN, DESTINATION])
     return make_route(direct_points, direct_indices)
@@ -208,6 +234,16 @@ class ThreeRouteTests(RouteGeneratorTestCase):
         self.assertEqual(len(left["waypoint"]), 2)
         self.assertGreater(left["offset"]["meters"], 0)
         self.assertEqual(left["offset"]["fraction"], right["offset"]["fraction"])
+        self.assertFalse(direct["longer_alternative"])
+        self.assertFalse(left["longer_alternative"])
+        self.assertFalse(right["longer_alternative"])
+        self.assertEqual(left["attempt_pass"], 1)
+        self.assertEqual(right["attempt_pass"], 1)
+        self.assertEqual(left["position_fraction"], 0.5)
+        self.assertEqual(right["position_fraction"], 0.5)
+        self.assertTrue(
+            all(attempt["pass"] == 1 for attempt in result["attempts"])
+        )
 
         self.assertEqual(len(direct["legs"]), 1)
         self.assertEqual(len(left["legs"]), 2)
@@ -315,19 +351,80 @@ class RejectionTests(RouteGeneratorTestCase):
             )
         )
 
-    def test_rejects_candidates_over_the_duration_limit(self):
+    def test_second_pass_accepts_longer_alternatives_up_to_1_8x(self):
         client = FakeOrsClient(responder=slow_responder)
 
         result = self.generate(client)
 
-        self.assertEqual(len(result["routes"]), 1)
-        rejected = [attempt for attempt in result["attempts"] if attempt["status"] != "accepted"]
+        self.assertEqual([route["id"] for route in result["routes"]], ["A", "B", "C"])
+        self.assertEqual(result["warnings"], [])
+        direct, left, right = result["routes"]
+        self.assertFalse(direct["longer_alternative"])
+        self.assertTrue(left["longer_alternative"])
+        self.assertTrue(right["longer_alternative"])
+        self.assertEqual(left["label"], "Longer left alternative")
+        self.assertEqual(right["label"], "Longer right alternative")
+        self.assertEqual(left["attempt_pass"], 2)
+        self.assertEqual(right["attempt_pass"], 2)
+        self.assertGreater(left["duration_ratio"], generator.DURATION_LIMIT_FACTOR)
+        self.assertLessEqual(
+            left["duration_ratio"], generator.LONGER_DURATION_LIMIT_FACTOR
+        )
+        first_pass_rejections = [
+            attempt
+            for attempt in result["attempts"]
+            if attempt["pass"] == 1 and attempt["status"] == "too_long"
+        ]
+        self.assertTrue(first_pass_rejections)
+        self.assertTrue(
+            all(
+                attempt["duration_limit"] == generator.DURATION_LIMIT_FACTOR
+                for attempt in first_pass_rejections
+            )
+        )
+        reused = [attempt for attempt in result["attempts"] if attempt["reused"]]
+        self.assertTrue(reused)
+        self.assertEqual(len(client.calls), 1 + generator.FIRST_PASS_DIRECTIONS)
+
+    def test_second_pass_uses_one_third_and_two_thirds_positions(self):
+        client = FakeOrsClient(responder=position_aware_responder)
+
+        result = self.generate(client)
+
+        self.assertEqual(len(result["routes"]), 3)
+        longer_routes = [
+            route for route in result["routes"] if route["longer_alternative"]
+        ]
+        self.assertTrue(longer_routes)
+        for route in longer_routes:
+            self.assertGreater(
+                abs(route["position_fraction"] - 0.5),
+                0.1,
+                "longer alternatives should come from non-midpoint positions",
+            )
+            self.assertTrue(
+                any(
+                    abs(route["position_fraction"] - position) < 0.01
+                    for position in generator.SECOND_PASS_POSITIONS
+                )
+            )
+
+    def test_second_pass_still_rejects_candidates_over_1_8x(self):
+        client = FakeOrsClient(responder=very_slow_responder)
+
+        result = self.generate(client)
+
+        self.assertEqual([route["id"] for route in result["routes"]], ["A"])
+        rejected = [
+            attempt
+            for attempt in result["attempts"]
+            if attempt["status"] != "accepted"
+        ]
         self.assertTrue(rejected)
         self.assertTrue(all(attempt["status"] == "too_long" for attempt in rejected))
-        self.assertTrue(
-            all(attempt["duration_ratio"] > generator.DURATION_LIMIT_FACTOR for attempt in rejected)
-        )
-        self.assertIn("1.4x", " ".join(result["warnings"]))
+        warning_text = " ".join(result["warnings"])
+        self.assertIn("1.4x", warning_text)
+        self.assertIn("1.8x", warning_text)
 
     def test_rejects_candidates_that_mostly_overlap_an_accepted_route(self):
         client = FakeOrsClient(responder=same_line_responder)
@@ -390,11 +487,13 @@ class RejectionTests(RouteGeneratorTestCase):
 
 def client_side_is_left(coordinates):
     origin, waypoint, destination = coordinates
-    direct_points, _ = straight_line([origin, destination])
-    midpoint, bearing, _ = generator.midpoint_and_bearing(direct_points)
-    waypoint_bearing = generator.bearing_degrees(midpoint, waypoint)
-    left_bearing = (bearing - 90) % 360
-    return abs((waypoint_bearing - left_bearing + 180) % 360 - 180) < 30
+    latitude_scale = math.cos(math.radians(origin[0]))
+    direct_lat = destination[0] - origin[0]
+    direct_lon = (destination[1] - origin[1]) * latitude_scale
+    waypoint_lat = waypoint[0] - origin[0]
+    waypoint_lon = (waypoint[1] - origin[1]) * latitude_scale
+    cross = direct_lat * waypoint_lon - direct_lon * waypoint_lat
+    return cross < 0
 
 
 class CacheTests(RouteGeneratorTestCase):
@@ -482,3 +581,30 @@ class GeometryTests(SimpleTestCase):
         second = [(lat, lon + 2.0) for lat, lon in first]
 
         self.assertEqual(generator.overlap_ratio(first, second), 0.0)
+
+
+class CandidateSpecTests(SimpleTestCase):
+    def test_second_pass_specs_cover_one_third_and_two_thirds(self):
+        points, _ = straight_line([ORIGIN, DESTINATION])
+        cumulative = generator._cumulative_distances(points)
+
+        specs = generator.build_candidate_specs(
+            points,
+            cumulative,
+            pass_number=2,
+            positions=generator.SECOND_PASS_POSITIONS,
+            fractions=(0.06,),
+            duration_limit=generator.LONGER_DURATION_LIMIT_FACTOR,
+            longer_alternative=True,
+        )
+
+        self.assertEqual(
+            {spec["position_fraction"] for spec in specs},
+            set(generator.SECOND_PASS_POSITIONS),
+        )
+        self.assertEqual(len(specs), 4)
+        self.assertTrue(all(spec["longer_alternative"] for spec in specs))
+        self.assertTrue(
+            all(spec["duration_limit"] == generator.LONGER_DURATION_LIMIT_FACTOR for spec in specs)
+        )
+        self.assertEqual({spec["side"] for spec in specs}, {"left", "right"})
