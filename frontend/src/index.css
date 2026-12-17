@@ -35,35 +35,35 @@
 :root {
   color-scheme: light;
 
-  /* Calm operations console: light */
-  --background: #f4f6f9;
-  --sidebar: #ffffff;
+  /* Earth + Amber: Morning Mist (Light) */
+  --background: #f3f3eb;
+  --sidebar: #fafaf5;
   --header: #ffffff;
   --card: #ffffff;
   --elevated: #ffffff;
-  --surface: #f7f9fc;
-  --field: #ffffff;
-  --field-placeholder: #8a97a8;
-  --brand-green: #0f766e;
-  --secondary-green: #14b8a6;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
+  --surface: #eaede3;
+  --field: #f0f1e9;
+  --field-placeholder: #718075;
+  --brand-green: #526f5c;
+  --secondary-green: #829987;
+  --primary: #c58a4b;
+  --primary-hover: #ad7138;
   --primary-foreground: #ffffff;
-  --primary-text: #1d4ed8;
-  --accent: #2563eb;
-  --soft: #eff5ff;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --foreground: #0b1526;
-  --muted: #5b6b82;
-  --overlay: rgb(255 255 255 / 0.88);
+  --primary-text: #9a632f;
+  --accent: #526f5c;
+  --soft: #f5e8d5;
+  --border: #e1e4d9;
+  --border-strong: #cdd2c3;
+  --foreground: #34483b;
+  --muted: #718075;
+  --overlay: rgb(250 250 245 / 0.94);
 
   --success: #22a06b;
-  --success-text: #157a50;
-  --warning: #d97706;
-  --warning-text: #92400e;
+  --success-text: #1b7a52;
+  --warning: #eab308;
+  --warning-text: #854d0e;
   --danger: #e5484d;
-  --danger-text: #b4232a;
+  --danger-text: #b91c1c;
 
   /* Weather risk colours — display only, never derived in the UI. */
   --risk-low: #22a06b;
@@ -73,23 +73,23 @@
   --risk-no-travel: #a855f7;
   --risk-unavailable: #94a3a8;
 
-  --shadow-card: 0 1px 2px rgb(11 21 38 / 0.04);
-  --shadow-float: 0 12px 32px -12px rgb(11 21 38 / 0.22), 0 2px 8px rgb(11 21 38 / 0.06);
+  --shadow-card: 0 1px 2px rgb(52 72 59 / 0.06);
+  --shadow-float: 0 12px 32px -12px rgb(52 72 59 / 0.22), 0 2px 8px rgb(52 72 59 / 0.08);
 
-  --map-bg: #e9eef5;
+  --map-bg: #eaede3;
   --map-control-bg: #ffffff;
-  --map-control-fg: #0b1526;
-  --map-control-border: #dbe3ed;
-  --map-control-hover: #f1f5f9;
-  --map-attribution-bg: rgb(255 255 255 / 0.9);
+  --map-control-fg: #34483b;
+  --map-control-border: #e1e4d9;
+  --map-control-hover: #f5e8d5;
+  --map-attribution-bg: rgb(255 255 255 / 0.92);
   --map-tooltip-bg: #ffffff;
-  --map-tooltip-fg: #0b1526;
-  --map-tooltip-border: #dbe3ed;
+  --map-tooltip-fg: #34483b;
+  --map-tooltip-border: #e1e4d9;
   --map-popup-bg: #ffffff;
-  --map-popup-fg: #0b1526;
-  --map-popup-border: #dbe3ed;
-  --map-popup-muted: #5b6b82;
-  --map-popup-subtle: #475569;
+  --map-popup-fg: #34483b;
+  --map-popup-border: #e1e4d9;
+  --map-popup-muted: #718075;
+  --map-popup-subtle: #526f5c;
 
   font-family:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -99,53 +99,53 @@
 .dark {
   color-scheme: dark;
 
-  /* Calm operations console: dark */
-  --background: #070c15;
-  --sidebar: #0b1220;
-  --header: #0a101b;
-  --card: #0f1826;
-  --elevated: #121d2e;
-  --surface: #131f30;
-  --field: #0a1422;
-  --field-placeholder: #64748b;
-  --brand-green: #2dd4bf;
-  --secondary-green: #5eead4;
-  --primary: #3b82f6;
-  --primary-hover: #60a5fa;
-  --primary-foreground: #ffffff;
-  --primary-text: #93c5fd;
-  --accent: #3b82f6;
-  --soft: #12213a;
-  --border: #1d2a3e;
-  --border-strong: #2a3b54;
-  --foreground: #e6edf7;
-  --muted: #8fa1b8;
-  --overlay: rgb(10 16 27 / 0.88);
+  /* Earth + Amber: Monsoon Night (Dark) */
+  --background: #19231e;
+  --sidebar: #202c24;
+  --header: #1c2821;
+  --card: #29372e;
+  --elevated: #2f3f34;
+  --surface: #324136;
+  --field: #1d2922;
+  --field-placeholder: #a6b3a7;
+  --brand-green: #a8bd9d;
+  --secondary-green: #829987;
+  --primary: #e0aa70;
+  --primary-hover: #edbc88;
+  --primary-foreground: #19231e;
+  --primary-text: #e0aa70;
+  --accent: #a8bd9d;
+  --soft: #493b2b;
+  --border: #3a4a3d;
+  --border-strong: #4c5f50;
+  --foreground: #edf2e9;
+  --muted: #a6b3a7;
+  --overlay: rgb(25 35 30 / 0.92);
 
   --success: #22a06b;
   --success-text: #86efac;
-  --warning: #f59e0b;
+  --warning: #eab308;
   --warning-text: #fde68a;
-  --danger: #ef4444;
+  --danger: #e5484d;
   --danger-text: #fca5a5;
 
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25);
   --shadow-float: 0 16px 40px -16px rgb(0 0 0 / 0.65), 0 2px 8px rgb(0 0 0 / 0.3);
 
-  --map-bg: #0a1220;
-  --map-control-bg: #0f1826;
-  --map-control-fg: #e6edf7;
-  --map-control-border: #1d2a3e;
-  --map-control-hover: #16243a;
-  --map-attribution-bg: rgb(15 24 38 / 0.92);
-  --map-tooltip-bg: #0f1826;
-  --map-tooltip-fg: #e6edf7;
-  --map-tooltip-border: #1d2a3e;
-  --map-popup-bg: #0f1826;
-  --map-popup-fg: #e6edf7;
-  --map-popup-border: #1d2a3e;
-  --map-popup-muted: #8fa1b8;
-  --map-popup-subtle: #a5b4c8;
+  --map-bg: #19231e;
+  --map-control-bg: #202c24;
+  --map-control-fg: #edf2e9;
+  --map-control-border: #3a4a3d;
+  --map-control-hover: #324136;
+  --map-attribution-bg: rgb(28 40 33 / 0.9);
+  --map-tooltip-bg: #29372e;
+  --map-tooltip-fg: #edf2e9;
+  --map-tooltip-border: #3a4a3d;
+  --map-popup-bg: #29372e;
+  --map-popup-fg: #edf2e9;
+  --map-popup-border: #3a4a3d;
+  --map-popup-muted: #a6b3a7;
+  --map-popup-subtle: #a8bd9d;
 }
 
 @layer base {

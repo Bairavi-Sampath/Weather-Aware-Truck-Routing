@@ -401,6 +401,7 @@ describe('App planning form', () => {
   let root: Root
 
   beforeEach(() => {
+    window.location.hash = '#/planner'
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -411,6 +412,7 @@ describe('App planning form', () => {
       root.unmount()
     })
     container.remove()
+    window.location.hash = ''
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
