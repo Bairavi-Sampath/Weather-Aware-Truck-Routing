@@ -507,7 +507,7 @@ describe('TripMap', () => {
     expect(state.fitBoundsCalls[0].options.paddingBottomRight).toEqual([32, 44])
 
     expect(state.polylines).toHaveLength(4)
-    expect(state.polylines[0].options.color).toBe('#34d399')
+    expect(state.polylines[0].options.color).toBe('#526F5C')
     expect(state.polylines[0].options.weight).toBe(7)
     expect(state.polylines[0].options.opacity).toBe(0)
     expect(state.polylines[1].options.weight).toBe(3)
@@ -638,7 +638,7 @@ describe('TripMap', () => {
     const routeBSegments = state.layerGroups[2].layers
     expect(routeBSegments).toHaveLength(2)
     expect(routeBSegments[0].options.color).toBe(RISK_COLORS.Low)
-    expect(routeBSegments[1].options.color).toBe('#94a3b8')
+    expect(routeBSegments[1].options.color).toBe('#94A3A8')
     expect(routeBSegments[0].options.weight).toBe(8)
 
     const checkpointGroup = state.layerGroups[1]
@@ -646,7 +646,7 @@ describe('TripMap', () => {
     const routeBStart = checkpointGroup.layers[0]
     const routeBDestination = checkpointGroup.layers[1]
     expect(routeBStart.tooltip.text).toBe('Origin · Low')
-    expect(routeBDestination.options.fillColor).toBe('#94a3b8')
+    expect(routeBDestination.options.fillColor).toBe('#94A3A8')
     expect(routeBDestination.tooltip.text).toBe('Destination · Unavailable')
     expect(routeBDestination.popup.content.textContent).toContain(
       'Risk level: Unavailable',
@@ -676,7 +676,7 @@ describe('TripMap', () => {
 
     const checkpointGroup = fake.state.layerGroups[1]
     const destinationMarker = checkpointGroup.layers[1]
-    expect(destinationMarker.options.fillColor).toBe('#94a3b8')
+    expect(destinationMarker.options.fillColor).toBe('#94A3A8')
     expect(destinationMarker.tooltip.text).toBe('Destination · Unavailable')
     const popupText = destinationMarker.popup.content.textContent as string
     expect(popupText).toContain('Wind: Unavailable')
@@ -735,7 +735,7 @@ describe('TripMap', () => {
     expect(placeGroup.layers[0].tooltip.text).toBe(
       'Origin · Seattle, WA, USA',
     )
-    expect(placeGroup.layers[0].options.fillColor).toBe('#2196d2')
+    expect(placeGroup.layers[0].options.fillColor).toBe('#22A06B')
     expect(state.setViewCalls).toEqual([
       { center: [origin.lat, origin.lon], zoom: 9, options: undefined },
     ])
@@ -748,7 +748,7 @@ describe('TripMap', () => {
     expect(placeGroup.layers[1].tooltip.text).toBe(
       'Destination · Portland, OR, USA',
     )
-    expect(placeGroup.layers[1].options.fillColor).toBe('#38bdf8')
+    expect(placeGroup.layers[1].options.fillColor).toBe('#E5484D')
     expect(state.fitBoundsCalls).toHaveLength(1)
     expect(state.fitBoundsCalls[0].bounds.coordinates).toEqual([
       [origin.lat, origin.lon],

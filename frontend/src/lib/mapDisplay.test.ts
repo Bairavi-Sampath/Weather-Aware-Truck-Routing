@@ -50,13 +50,13 @@ function point(
 describe('map display helpers', () => {
   it('defines distinct display colors for every backend risk level and unavailable data', () => {
     expect(RISK_COLORS).toEqual({
-      Low: '#22c55e',
-      Moderate: '#eab308',
-      High: '#f97316',
-      Severe: '#ef4444',
-      'No Travel': '#a855f7',
+      Low: '#22A06B',
+      Moderate: '#EAB308',
+      High: '#F97316',
+      Severe: '#E5484D',
+      'No Travel': '#A855F7',
     })
-    expect(UNAVAILABLE_COLOR).toBe('#94a3b8')
+    expect(UNAVAILABLE_COLOR).toBe('#94A3A8')
     for (const level of RISK_LEVELS) {
       expect(RISK_COLORS[level]).toMatch(/^#[0-9a-f]{6}$/i)
       expect(riskColor(level)).toBe(RISK_COLORS[level])
@@ -69,7 +69,7 @@ describe('map display helpers', () => {
       6,
     )
     expect(routeLineColor(0, false)).not.toBe(routeLineColor(1, false))
-    expect(routeLineColor(0, true)).toBe('#34d399')
+    expect(routeLineColor(0, true)).toBe('#526F5C')
   })
 
   it('uses one point once per hour even when multiple routes overlap at a point', () => {

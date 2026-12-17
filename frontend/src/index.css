@@ -5,6 +5,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-sidebar: var(--sidebar);
+  --color-header: var(--header);
   --color-card: var(--card);
   --color-surface: var(--surface);
   --color-field: var(--field);
@@ -18,6 +19,8 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-text: var(--primary-text);
   --color-accent: var(--accent);
+  --color-brand-green: var(--brand-green);
+  --color-secondary-green: var(--secondary-green);
   --color-success: var(--success);
   --color-success-text: var(--success-text);
   --color-warning: var(--warning);
@@ -30,57 +33,59 @@
 :root {
   color-scheme: light;
 
-  /* Sky Blue + Cloud White + Midnight Blue (Light) */
-  --background: #f0f8ff;
-  --sidebar: #ffffff;
-  --card: #ffffff;
-  --primary: #2196d2;
-  --primary-hover: #1a84bc;
-  --primary-foreground: #041e30;
-  --primary-text: #0f6e9e;
-  --accent: #38bdf8;
-  --soft: #dbf0ff;
-  --border: #d8e8f3;
-  --foreground: #16324f;
-  --muted: #647c91;
+  /* Earth + Amber: Morning Mist (Light) */
+  --background: #F3F3EB;
+  --sidebar: #FAFAF5;
+  --header: #FFFFFF;
+  --card: #FFFFFF;
+  --surface: #EAEDE3;
+  --field: #F0F1E9;
+  --field-placeholder: #718075;
+  --brand-green: #526F5C;
+  --secondary-green: #829987;
+  --primary: #C58A4B;
+  --primary-hover: #AD7138;
+  --primary-foreground: #FFFFFF;
+  --primary-text: #9A632F;
+  --accent: #526F5C;
+  --soft: #F5E8D5;
+  --border: #E1E4D9;
+  --foreground: #34483B;
+  --muted: #718075;
+  --overlay: rgb(250 250 245 / 0.94);
 
-  --surface: #f7fbff;
-  --field: #ffffff;
-  --field-placeholder: #7d97ab;
-  --overlay: rgb(255 255 255 / 0.92);
-
-  --success: #22c55e;
-  --success-text: #166534;
-  --warning: #eab308;
-  --warning-text: #854d0e;
-  --danger: #ef4444;
-  --danger-text: #b91c1c;
+  --success: #22A06B;
+  --success-text: #1B7A52;
+  --warning: #EAB308;
+  --warning-text: #854D0E;
+  --danger: #E5484D;
+  --danger-text: #B91C1C;
 
   /* Weather risk colours are identical in both themes. */
-  --risk-low: #22c55e;
-  --risk-moderate: #eab308;
-  --risk-high: #f97316;
-  --risk-severe: #ef4444;
-  --risk-no-travel: #a855f7;
-  --risk-unavailable: #94a3b8;
+  --risk-low: #22A06B;
+  --risk-moderate: #EAB308;
+  --risk-high: #F97316;
+  --risk-severe: #E5484D;
+  --risk-no-travel: #A855F7;
+  --risk-unavailable: #94A3A8;
 
-  --shadow-card: 0 1px 2px rgb(22 50 79 / 0.05);
-  --shadow-float: 0 4px 12px rgb(22 50 79 / 0.1);
+  --shadow-card: 0 1px 2px rgb(52 72 59 / 0.06);
+  --shadow-float: 0 4px 12px rgb(52 72 59 / 0.12);
 
-  --map-bg: #dceaf5;
-  --map-control-bg: #ffffff;
-  --map-control-fg: #16324f;
-  --map-control-border: #d8e8f3;
-  --map-control-hover: #dbf0ff;
-  --map-attribution-bg: rgb(255 255 255 / 0.9);
-  --map-tooltip-bg: #ffffff;
-  --map-tooltip-fg: #16324f;
-  --map-tooltip-border: #d8e8f3;
-  --map-popup-bg: #ffffff;
-  --map-popup-fg: #16324f;
-  --map-popup-border: #d8e8f3;
-  --map-popup-muted: #647c91;
-  --map-popup-subtle: #3d5a73;
+  --map-bg: #EAEDE3;
+  --map-control-bg: #FFFFFF;
+  --map-control-fg: #34483B;
+  --map-control-border: #E1E4D9;
+  --map-control-hover: #F5E8D5;
+  --map-attribution-bg: rgb(255 255 255 / 0.92);
+  --map-tooltip-bg: #FFFFFF;
+  --map-tooltip-fg: #34483B;
+  --map-tooltip-border: #E1E4D9;
+  --map-popup-bg: #FFFFFF;
+  --map-popup-fg: #34483B;
+  --map-popup-border: #E1E4D9;
+  --map-popup-muted: #718075;
+  --map-popup-subtle: #526F5C;
 
   font-family:
     Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
@@ -90,49 +95,51 @@
 .dark {
   color-scheme: dark;
 
-  /* Sky Blue + Cloud White + Midnight Blue (Dark) */
-  --background: #081725;
-  --sidebar: #0d2033;
-  --card: #132b40;
-  --primary: #38bdf8;
-  --primary-hover: #55c8f5;
-  --primary-foreground: #041e30;
-  --primary-text: #38bdf8;
-  --accent: #55c8f5;
-  --soft: #183b55;
-  --border: #25445c;
-  --foreground: #eaf6ff;
-  --muted: #9ab5c9;
+  /* Earth + Amber: Monsoon Night (Dark) */
+  --background: #19231E;
+  --sidebar: #202C24;
+  --header: #1C2821;
+  --card: #29372E;
+  --surface: #324136;
+  --field: #1D2922;
+  --field-placeholder: #A6B3A7;
+  --brand-green: #A8BD9D;
+  --secondary-green: #829987;
+  --primary: #E0AA70;
+  --primary-hover: #EDBC88;
+  --primary-foreground: #19231E;
+  --primary-text: #E0AA70;
+  --accent: #A8BD9D;
+  --soft: #493B2B;
+  --border: #3A4A3D;
+  --foreground: #EDF2E9;
+  --muted: #A6B3A7;
+  --overlay: rgb(25 35 30 / 0.92);
 
-  --surface: #0b1e30;
-  --field: #081725;
-  --field-placeholder: #6e8ca3;
-  --overlay: rgb(8 23 37 / 0.9);
-
-  --success: #22c55e;
-  --success-text: #86efac;
-  --warning: #eab308;
-  --warning-text: #fde68a;
-  --danger: #ef4444;
-  --danger-text: #fca5a5;
+  --success: #22A06B;
+  --success-text: #86EFAC;
+  --warning: #EAB308;
+  --warning-text: #FDE68A;
+  --danger: #E5484D;
+  --danger-text: #FCA5A5;
 
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25);
   --shadow-float: 0 4px 12px rgb(0 0 0 / 0.35);
 
-  --map-bg: #07131f;
-  --map-control-bg: #0d2033;
-  --map-control-fg: #eaf6ff;
-  --map-control-border: #25445c;
-  --map-control-hover: #183b55;
-  --map-attribution-bg: rgb(8 23 37 / 0.88);
-  --map-tooltip-bg: #132b40;
-  --map-tooltip-fg: #eaf6ff;
-  --map-tooltip-border: #25445c;
-  --map-popup-bg: #132b40;
-  --map-popup-fg: #eaf6ff;
-  --map-popup-border: #25445c;
-  --map-popup-muted: #9ab5c9;
-  --map-popup-subtle: #c2d9ea;
+  --map-bg: #19231E;
+  --map-control-bg: #202C24;
+  --map-control-fg: #EDF2E9;
+  --map-control-border: #3A4A3D;
+  --map-control-hover: #324136;
+  --map-attribution-bg: rgb(28 40 33 / 0.9);
+  --map-tooltip-bg: #29372E;
+  --map-tooltip-fg: #EDF2E9;
+  --map-tooltip-border: #3A4A3D;
+  --map-popup-bg: #29372E;
+  --map-popup-fg: #EDF2E9;
+  --map-popup-border: #3A4A3D;
+  --map-popup-muted: #A6B3A7;
+  --map-popup-subtle: #A8BD9D;
 }
 
 @layer base {

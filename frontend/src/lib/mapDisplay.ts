@@ -19,16 +19,16 @@ export const RISK_LEVELS: readonly RiskLevel[] = [
 
 // Display colors only. Risk levels and all risk calculations come from Django.
 export const RISK_COLORS: Record<RiskLevel, string> = {
-  Low: '#22c55e',
-  Moderate: '#eab308',
-  High: '#f97316',
-  Severe: '#ef4444',
-  'No Travel': '#a855f7',
+  Low: '#22A06B',
+  Moderate: '#EAB308',
+  High: '#F97316',
+  Severe: '#E5484D',
+  'No Travel': '#A855F7',
 }
 
-export const UNAVAILABLE_COLOR = '#94a3b8'
-export const RECOMMENDED_ROUTE_COLOR = '#34d399'
-export const ROUTE_COLORS = ['#38bdf8', '#c084fc', '#f472b6'] as const
+export const UNAVAILABLE_COLOR = '#94A3A8'
+export const RECOMMENDED_ROUTE_COLOR = '#526F5C'
+export const ROUTE_COLORS = ['#9A83B8', '#C58A4B'] as const
 
 export type HeatLatLng = [number, number, number]
 

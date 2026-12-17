@@ -12,9 +12,9 @@ const THEME_OPTIONS: {
   label: string
   Icon: LucideIcon
 }[] = [
-  { value: 'light', label: 'Light theme', Icon: Sun },
-  { value: 'dark', label: 'Dark theme', Icon: Moon },
-  { value: 'system', label: 'System theme', Icon: Monitor },
+  { value: 'light', label: 'Morning Mist (Light)', Icon: Sun },
+  { value: 'dark', label: 'Monsoon Night (Dark)', Icon: Moon },
+  { value: 'system', label: 'System appearance', Icon: Monitor },
 ]
 
 export function ThemeSelector({ preference, onChange }: ThemeSelectorProps) {

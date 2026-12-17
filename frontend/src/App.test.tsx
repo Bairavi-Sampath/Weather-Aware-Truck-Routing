@@ -724,7 +724,7 @@ describe('App planning form', () => {
     expect(destinationRow?.textContent).not.toContain('Low')
     expect(
       destinationRow?.querySelector('.wr-risk-badge')?.getAttribute('style'),
-    ).toContain('#94a3b8')
+    ).toContain('#94A3A8')
     expect(container.textContent).not.toContain('owns ')
     expect(fetchMock.mock.calls.length).toBe(callsBeforeSlider)
   })

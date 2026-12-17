@@ -494,13 +494,13 @@ export function TripMap({
       fillColor: string
     }[] = []
     if (origin) {
-      places.push({ kind: 'Origin', place: origin, fillColor: '#2196d2' })
+      places.push({ kind: 'Origin', place: origin, fillColor: '#22A06B' })
     }
     if (destination) {
       places.push({
         kind: 'Destination',
         place: destination,
-        fillColor: '#38bdf8',
+        fillColor: '#E5484D',
       })
     }
 
