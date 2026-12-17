@@ -12,6 +12,7 @@ from trips.services.weather import (
     ForecastWindow,
     OPEN_METEO_MAX_FORECAST_HOURS,
     WeatherClient,
+    WeatherError,
     WeatherInputError,
     WeatherInvalidResponse,
     WeatherPoint,
@@ -66,20 +67,23 @@ class FakeSession:
 def make_client(
     responses: list[object] | None = None,
     *,
+    base_url: str = TEST_BASE_URL,
     cache_ttl_seconds: int = 1800,
     max_attempts: int = 1,
     max_retry_wait_seconds: float = 15.0,
     sleeps: list[float] | None = None,
+    proxy_token: str | None = None,
 ) -> tuple[WeatherClient, FakeSession]:
     session = FakeSession(responses or [])
     sleep_log = sleeps if sleeps is not None else []
     client = WeatherClient(
-        base_url=TEST_BASE_URL,
+        base_url=base_url,
         session=session,
         sleep=sleep_log.append,
         max_attempts=max_attempts,
         cache_ttl_seconds=cache_ttl_seconds,
         max_retry_wait_seconds=max_retry_wait_seconds,
+        proxy_token=proxy_token,
     )
     return client, session
 
@@ -512,6 +516,73 @@ class WeatherClientTests(SimpleTestCase):
         self.assertEqual(result["wind_speed_mph"], None)
         self.assertEqual(result["rain_inches"], None)
         self.assertEqual(result["snowfall_inches"], None)
+
+    # ------------------------------------------------------------- proxy auth
+
+    def _single_hour_payload(self) -> list[dict[str, object]]:
+        return [
+            location_payload(
+                47.59,
+                -122.32,
+                ["2026-12-16T13:00"],
+                [5.2],
+                [0.0],
+                [0.0],
+                [0.0],
+            )
+        ]
+
+    def test_proxy_token_header_is_sent_when_setting_is_configured(self):
+        with override_settings(WEATHER_PROXY_TOKEN="proxy-secret"):
+            client, session = make_client([self._single_hour_payload()])
+            client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        self.assertEqual(session.calls[0]["url"], TEST_BASE_URL)
+        self.assertEqual(
+            session.calls[0]["headers"]["X-Proxy-Token"],
+            "proxy-secret",
+        )
+        self.assertEqual(session.calls[0]["headers"]["Accept"], "application/json")
+
+    def test_proxy_token_header_is_omitted_when_setting_is_empty_or_blank(self):
+        for token in ("", "   "):
+            cache.clear()
+            with override_settings(WEATHER_PROXY_TOKEN=token):
+                client, session = make_client([self._single_hour_payload()])
+                client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+            self.assertNotIn("X-Proxy-Token", session.calls[0]["headers"])
+            self.assertEqual(session.calls[0]["url"], TEST_BASE_URL)
+
+    def test_explicit_proxy_token_overrides_setting_and_uses_proxy_base_url(self):
+        proxy_url = "https://weather-proxy.example.workers.dev"
+        with override_settings(WEATHER_PROXY_TOKEN="setting-token"):
+            client, session = make_client(
+                [self._single_hour_payload()],
+                base_url=proxy_url,
+                proxy_token="explicit-token",
+            )
+            client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        self.assertEqual(session.calls[0]["url"], proxy_url)
+        self.assertEqual(
+            session.calls[0]["headers"]["X-Proxy-Token"],
+            "explicit-token",
+        )
+
+    def test_proxy_token_is_not_logged_or_included_in_errors(self):
+        token = "proxy-secret-token-value"
+        with override_settings(WEATHER_PROXY_TOKEN=token):
+            client, session = make_client(
+                [FakeResponse(status_code=401, payload={})]
+            )
+            with self.assertNoLogs(level="DEBUG"):
+                with self.assertRaises(WeatherError) as ctx:
+                    client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        self.assertEqual(session.calls[0]["headers"]["X-Proxy-Token"], token)
+        self.assertNotIn(token, str(ctx.exception))
+        self.assertNotIn(token, repr(ctx.exception))
 
     # -------------------------------------------------------------- errors
 

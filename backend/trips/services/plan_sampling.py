@@ -563,6 +563,7 @@ def _new_weather_client() -> WeatherClient:
         max_coordinates_per_request=settings.WEATHER_MAX_COORDINATES_PER_REQUEST,
         coordinate_decimals=settings.WEATHER_COORDINATE_DECIMALS,
         max_retry_wait_seconds=settings.WEATHER_MAX_RETRY_WAIT_SECONDS,
+        proxy_token=settings.WEATHER_PROXY_TOKEN,
     )
 
 

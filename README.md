@@ -33,7 +33,8 @@ React + TypeScript + Vite (Leaflet + leaflet.heat)
 Django 5.2 API (stateless, no database)
         |
         +--> openrouteservice / Pelias (geocoding, driving-hgv directions, snapping)
-        +--> Open-Meteo (hourly weather forecast)
+        +--> Open-Meteo (hourly weather forecast; optional Cloudflare Worker proxy
+             via WEATHER_BASE_URL and WEATHER_PROXY_TOKEN)
 ```
 
 ### Backend (`backend/`)
@@ -42,7 +43,7 @@ Django 5.2 API (stateless, no database)
 - `trips/views.py` and `trips/urls.py` — HTTP endpoints and JSON error responses.
 - `trips/services/ors.py` — openrouteservice client. Sends the API key in the `Authorization` header (never in URLs or error messages), handles retries/timeouts, converts `(load_lbs + 35,000 lb)` to metric tonnes for ORS HGV routing, and normalizes routes.
 - `trips/services/route_generator.py` — direct route plus offset-waypoint candidate generation, batched snapping, bounded-parallel left/right candidate ORS calls within the 14-call budget, alternative validation (duration, overlap, waypoint spur), route cache, and warnings.
-- `trips/services/weather.py` — Open-Meteo client with coordinate batching, per-point rounded-coordinate cache entries, per-minute rate-limit retries respecting `Retry-After` (daily limits are not retried), retries/timeouts, forecast-window checks (maximum 16 days / 384 hours), and hourly lookup rules.
+- `trips/services/weather.py` — Open-Meteo client with coordinate batching, per-point rounded-coordinate cache entries, per-minute rate-limit retries respecting `Retry-After` (daily limits are not retried), retries/timeouts, forecast-window checks (maximum 16 days / 384 hours), and hourly lookup rules. When `WEATHER_PROXY_TOKEN` is set, requests include the `X-Proxy-Token` header (never logged); when it is empty, no token header is sent so local development calls Open-Meteo directly.
 - `trips/services/plan_sampling.py` — checkpoint placement, ETAs from ORS step durations, half-distance ownership, corridor heatmap sampling/deduplication/80-point cap, nearby weather-coordinate reuse, and batched weather fetching.
 - `trips/services/risk.py` — pure risk classification and load rules; no Django, network, cache, or database access.
 - `trips/services/recommendation.py` — pure route metrics, ranking, recommendation sentences, and heatmap risk application.
@@ -67,7 +68,7 @@ Prerequisites:
 
 - Python 3.12.9 (matches `backend/.python-version`; `render.yaml` also requests 3.12.9)
 - Node.js and npm (verified with Node v22.19.0 and npm 11.6.2)
-- An openrouteservice API key for live planning/geocoding. Open-Meteo requires no API key.
+- An openrouteservice API key for live planning/geocoding. Open-Meteo requires no API key; local development calls it directly without a proxy token.
 
 ### Backend
 
@@ -83,7 +84,7 @@ Copy-Item .env.example .env
 
 On macOS/Linux, activate with `source .venv/bin/activate` and copy with `cp .env.example .env`.
 
-Edit `backend/.env` and set `ORS_API_KEY` to your openrouteservice key. Keep `DJANGO_DEBUG=1` for local development. No database migrations are needed.
+Edit `backend/.env` and set `ORS_API_KEY` to your openrouteservice key. Keep `DJANGO_DEBUG=1` for local development and leave `WEATHER_PROXY_TOKEN` empty to call Open-Meteo directly. No database migrations are needed.
 
 ```powershell
 python manage.py check
@@ -133,7 +134,8 @@ Environment files are git-ignored; only `.env.example` files are tracked. Never 
 | `CSRF_TRUSTED_ORIGINS` | empty | Comma-separated trusted origins for Django CSRF. |
 | `DJANGO_SECURE_SSL_REDIRECT` | `0` | Redirect HTTP to HTTPS when enabled. |
 | `DJANGO_HSTS_SECONDS` | `0` when debug, `31536000` otherwise | HSTS max-age. |
-| `WEATHER_BASE_URL` | `https://api.open-meteo.com/v1/forecast` | Open-Meteo forecast endpoint. |
+| `WEATHER_BASE_URL` | `https://api.open-meteo.com/v1/forecast` | Open-Meteo forecast endpoint, or a deployed weather proxy URL (for example a Cloudflare Worker). |
+| `WEATHER_PROXY_TOKEN` | empty | Optional shared secret for the weather proxy. When set, sent as the `X-Proxy-Token` header and never logged. Leave empty locally to call Open-Meteo directly. |
 | `WEATHER_TIMEOUT_SECONDS` | `15` | Per-request weather timeout. |
 | `WEATHER_MAX_ATTEMPTS` | `3` | Weather request attempt limit for retryable failures. |
 | `WEATHER_CACHE_TTL_SECONDS` | `1800` | Weather cache TTL in seconds. |
@@ -270,7 +272,7 @@ python manage.py check
 python -m pip check
 ```
 
-The backend suite uses mocked ORS/Open-Meteo clients for deterministic unit and endpoint tests; it does not require live network access or a database. It covers the ORS client, weather client/timing, route generation, risk/load rules, ranking/recommendation, sampling/ownership, plan endpoint, gzip, and error handling.
+The backend suite uses mocked ORS/Open-Meteo clients for deterministic unit and endpoint tests; it does not require live network access or a database. It covers the ORS client, weather client/timing (including optional `X-Proxy-Token` proxy authentication and token redaction from errors/logs), route generation, risk/load rules, ranking/recommendation, sampling/ownership, plan endpoint, gzip, and error handling.
 
 ### Frontend
 
@@ -291,7 +293,7 @@ Frontend tests use Vitest (node environment by default, with `jsdom` enabled in 
 - **Truck model:** ORS routing assumes the `driving-hgv` profile with `(load + 35,000 lb)` as the vehicle weight. Risk load rules use only the entered load. Height, width, axle limits, hazmat, tolls, live traffic, turn-by-turn navigation, and road-level restrictions are not modeled.
 - **No driver rest breaks:** ETAs are continuous driving durations from ORS; hours-of-service/rest breaks are not included.
 - **Upstream services and latency:** live planning requires openrouteservice and Open-Meteo availability and the configured ORS key. Free-tier rate limits (including Open-Meteo's per-minute coordinate-cost limit), ORS latency, and Render free-tier cold starts can make requests slow. Independent left/right ORS candidate routes are requested in bounded parallel batches, Open-Meteo weather is cached and reused, and the API briefly retries per-minute weather limits within a wait budget; daily weather limits and longer waits return 429 immediately. The UI explains that the server may be waking up. Requests are synchronous.
-- **Hosted deployment:** The frontend is hosted on Vercel at https://weather-aware-truck-routing-bairavi-s.vercel.app and the Django API is hosted on Render (https://weatherroute-api-8iu4.onrender.com). `frontend/vercel.json` configures a static Vite build and does not itself include an `/api` rewrite; a split deployment must set `VITE_API_BASE_URL` to the backend `/api` URL and configure CORS on the backend.
+- **Hosted deployment:** The frontend is hosted on Vercel at https://weather-aware-truck-routing-bairavi-s.vercel.app and the Django API is hosted on Render (https://weatherroute-api-8iu4.onrender.com). `frontend/vercel.json` configures a static Vite build and does not itself include an `/api` rewrite; a split deployment must set `VITE_API_BASE_URL` to the backend `/api` URL and configure CORS on the backend. To avoid Open-Meteo's shared-IP daily limit on Render, deploy a Cloudflare Worker proxy and set `WEATHER_BASE_URL` to that Worker URL and `WEATHER_PROXY_TOKEN` to the same shared secret the Worker expects in `X-Proxy-Token`. Keep `WEATHER_PROXY_TOKEN` unset locally.
 - **Weather fidelity:** Open-Meteo grid forecast data is used at checkpoint/heatmap coordinates with the documented timing rules. No interpolation, historical data, radar nowcasting, or synthetic weather fallback is implemented.
 - **Map tiles:** Leaflet loads public OpenStreetMap tiles over the internet; an offline or blocked tile server leaves the basemap blank even if routes are present.
 - **Stateless scope:** no login, database, saved trips, history, settings, or server-side persistence. Risk levels and displayed values are always taken from the Django API response.

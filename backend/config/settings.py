@@ -90,13 +90,17 @@ CACHES = {
 }
 ROUTE_CACHE_TTL_SECONDS = int(os.getenv("ROUTE_CACHE_TTL_SECONDS", "3600"))
 
-# Open-Meteo is free and requires no API key. Hourly weather results are cached
+# Open-Meteo is free and requires no API key. Hosted deployments can point
+# WEATHER_BASE_URL at a proxy (for example a Cloudflare Worker) and set
+# WEATHER_PROXY_TOKEN to send it as the X-Proxy-Token header. Leave the token
+# empty locally to call Open-Meteo directly. Hourly weather results are cached
 # for 30 minutes in-process, best-effort across workers.
 WEATHER_BASE_URL = (
     os.getenv("WEATHER_BASE_URL", "https://api.open-meteo.com/v1/forecast")
     .strip()
     .rstrip("/")
 )
+WEATHER_PROXY_TOKEN = os.getenv("WEATHER_PROXY_TOKEN", "").strip()
 WEATHER_TIMEOUT_SECONDS = float(os.getenv("WEATHER_TIMEOUT_SECONDS", "15"))
 WEATHER_MAX_ATTEMPTS = int(os.getenv("WEATHER_MAX_ATTEMPTS", "3"))
 WEATHER_CACHE_TTL_SECONDS = int(os.getenv("WEATHER_CACHE_TTL_SECONDS", "1800"))

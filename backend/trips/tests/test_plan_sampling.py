@@ -5,12 +5,14 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from django.test import SimpleTestCase
+from django.test.utils import override_settings
 
 from trips.services.ors import METERS_PER_MILE
 from trips.services.plan_sampling import (
     HEATMAP_MAX_POINTS,
     WEATHER_POINT_REUSE_RADIUS_MILES,
     PlanInputError,
+    _new_weather_client,
     build_heatmap_points,
     build_plan_samples,
     build_route_checkpoints,
@@ -585,3 +587,29 @@ class PlanSampleWeatherTests(SimpleTestCase):
             build_plan_samples(
                 [route], departure, 15, weather_client=FakeWeatherClient()
             )
+
+
+class WeatherClientFactoryTests(SimpleTestCase):
+    @override_settings(
+        WEATHER_BASE_URL="https://weather-proxy.example.workers.dev",
+        WEATHER_PROXY_TOKEN="proxy-secret",
+    )
+    def test_new_weather_client_uses_proxy_base_url_and_token(self):
+        client = _new_weather_client()
+
+        self.assertEqual(
+            client._base_url, "https://weather-proxy.example.workers.dev"
+        )
+        self.assertEqual(client._headers()["X-Proxy-Token"], "proxy-secret")
+
+    @override_settings(
+        WEATHER_BASE_URL="https://api.open-meteo.com/v1/forecast",
+        WEATHER_PROXY_TOKEN="",
+    )
+    def test_new_weather_client_omits_token_for_direct_local_use(self):
+        client = _new_weather_client()
+
+        self.assertEqual(
+            client._base_url, "https://api.open-meteo.com/v1/forecast"
+        )
+        self.assertNotIn("X-Proxy-Token", client._headers())

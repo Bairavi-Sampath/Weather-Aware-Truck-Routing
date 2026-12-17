@@ -3,6 +3,11 @@
 Open-Meteo is free and requires no API key. Multiple coordinates are batched in
 a single request; results are cached in Django's cache for 30 minutes.
 
+Hosted deployments may route requests through a proxy by setting
+WEATHER_BASE_URL and WEATHER_PROXY_TOKEN. When the token is set, it is sent in
+the X-Proxy-Token header and is never logged. Local development can leave the
+token empty and call Open-Meteo directly.
+
 Only fetching and normalizing belongs here. Risk evaluation stays out of this
 module.
 """
@@ -322,12 +327,19 @@ class WeatherClient:
         max_coordinates_per_request: int = 50,
         coordinate_decimals: int | None = None,
         max_retry_wait_seconds: float | None = None,
+        proxy_token: str | None = None,
     ) -> None:
         self._base_url = (base_url or WEATHER_BASE_URL).rstrip("/")
         self._timeout = timeout
         self._session = session or requests.Session()
         self._sleep = sleep
         self._max_attempts = max(1, int(max_attempts))
+        self._proxy_token = str(
+            proxy_token
+            if proxy_token is not None
+            else getattr(settings, "WEATHER_PROXY_TOKEN", "")
+            or ""
+        ).strip()
         self._cache_ttl_seconds = (
             cache_ttl_seconds
             if cache_ttl_seconds is not None
@@ -590,10 +602,13 @@ class WeatherClient:
     # ------------------------------------------------------------------ request
 
     def _headers(self) -> dict[str, str]:
-        return {
+        headers = {
             "Accept": "application/json",
             "User-Agent": "WeatherRouteApp/0.1",
         }
+        if self._proxy_token:
+            headers["X-Proxy-Token"] = self._proxy_token
+        return headers
 
     def _request(
         self,
