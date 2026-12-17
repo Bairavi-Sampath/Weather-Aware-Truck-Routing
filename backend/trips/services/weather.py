@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 import time
@@ -23,10 +24,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 from django.conf import settings
 from django.core.cache import cache
+
+logger = logging.getLogger(__name__)
 
 WEATHER_BASE_URL = "https://api.open-meteo.com/v1/forecast"
 HOURLY_VARIABLES = ("wind_speed_10m", "rain", "showers", "snowfall")
@@ -36,9 +40,28 @@ OPEN_METEO_MAX_FORECAST_HOURS = OPEN_METEO_MAX_FORECAST_DAYS * 24  # 384
 WEATHER_HORIZON_HOURS = 48
 DEFAULT_COORDINATE_DECIMALS = 2
 DEFAULT_MAX_RETRY_WAIT_SECONDS = 15.0
+MAX_LOG_MESSAGE_LENGTH = 200
 
 # Preceding-hour totals refer to the hour ending at the requested timestamp.
 # Wind is sampled at the nearest hour.
+
+
+def _sanitised_exception_message(exc: Exception, secret: str = "") -> str:
+    """Return a short, log-safe exception message with URLs/tokens removed."""
+
+    message = str(exc) or exc.__class__.__name__
+    if secret:
+        message = message.replace(secret, "<redacted>")
+    message = re.sub(r"https?://\S+", "<url>", message)
+    message = re.sub(
+        r"(?i)\b(authorization|x-proxy-token|proxy-token|token)\b\s*[:=]\s*[^\s,;]+",
+        r"\1=<redacted>",
+        message,
+    )
+    message = " ".join(message.split())
+    if len(message) > MAX_LOG_MESSAGE_LENGTH:
+        message = message[: MAX_LOG_MESSAGE_LENGTH - 3] + "..."
+    return message
 
 
 class WeatherError(Exception):
@@ -601,6 +624,37 @@ class WeatherClient:
 
     # ------------------------------------------------------------------ request
 
+    def _log_target(self) -> tuple[str, str]:
+        parsed = urlparse(self._base_url)
+        return parsed.hostname or "<unknown-host>", parsed.path or "/"
+
+    def _log_failure(
+        self,
+        *,
+        attempt: int,
+        status: int | None = None,
+        exc: Exception | None = None,
+    ) -> None:
+        host, path = self._log_target()
+        if status is not None:
+            logger.warning(
+                "weather upstream failure host=%s path=%s attempt=%d status=%s",
+                host,
+                path,
+                attempt,
+                status,
+            )
+            return
+        if exc is not None:
+            logger.warning(
+                "weather request failure host=%s path=%s attempt=%d exception=%s message=%s",
+                host,
+                path,
+                attempt,
+                type(exc).__name__,
+                _sanitised_exception_message(exc, self._proxy_token),
+            )
+
     def _headers(self) -> dict[str, str]:
         headers = {
             "Accept": "application/json",
@@ -632,12 +686,14 @@ class WeatherClient:
             except requests.Timeout as exc:
                 last_error = exc
                 if attempt >= self._max_attempts:
+                    self._log_failure(attempt=attempt, exc=exc)
                     raise WeatherTimeout() from exc
                 self._sleep(self._retry_delay(attempt, None))
                 continue
             except requests.RequestException as exc:
                 last_error = exc
                 if attempt >= self._max_attempts:
+                    self._log_failure(attempt=attempt, exc=exc)
                     raise WeatherUnavailable() from exc
                 self._sleep(self._retry_delay(attempt, None))
                 continue
@@ -661,6 +717,11 @@ class WeatherClient:
                 continue
 
             if response.status_code >= 400:
+                if response.status_code >= 500:
+                    self._log_failure(
+                        attempt=attempt,
+                        status=response.status_code,
+                    )
                 raise self._error_from_response(response, kind)
 
             return self._json_body(response)

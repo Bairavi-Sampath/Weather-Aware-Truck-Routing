@@ -744,6 +744,50 @@ class WeatherClientTests(SimpleTestCase):
 
         self.assertEqual(len(session.calls), 1)
 
+    def test_upstream_server_error_logs_status_without_proxy_token(self):
+        token = "proxy-secret-token-value"
+        client, session = make_client(
+            [FakeResponse(status_code=502, payload={})],
+            base_url="https://weather-proxy.example.workers.dev/v1/forecast",
+            proxy_token=token,
+        )
+
+        with self.assertLogs("trips.services.weather", level="WARNING") as captured:
+            with self.assertRaises(WeatherUnavailable):
+                client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        output = "\n".join(captured.output)
+        self.assertEqual(len(session.calls), 1)
+        self.assertIn("host=weather-proxy.example.workers.dev", output)
+        self.assertIn("path=/v1/forecast", output)
+        self.assertIn("status=502", output)
+        self.assertNotIn(token, output)
+
+    def test_request_exception_logs_sanitised_class_and_message(self):
+        token = "proxy-secret-token-value"
+        error = requests.ConnectionError(
+            f"Failed to connect to https://weather-proxy.example.workers.dev/v1/forecast"
+            f"?latitude=47.61&token={token} X-Proxy-Token: {token}"
+        )
+        client, session = make_client(
+            [error],
+            base_url="https://weather-proxy.example.workers.dev/v1/forecast",
+            proxy_token=token,
+        )
+
+        with self.assertLogs("trips.services.weather", level="WARNING") as captured:
+            with self.assertRaises(WeatherUnavailable):
+                client.fetch_hourly([SEATTLE], forecast_hours=1)
+
+        output = "\n".join(captured.output)
+        self.assertEqual(len(session.calls), 1)
+        self.assertIn("host=weather-proxy.example.workers.dev", output)
+        self.assertIn("path=/v1/forecast", output)
+        self.assertIn("exception=ConnectionError", output)
+        self.assertNotIn(token, output)
+        self.assertNotIn("latitude=47.61", output)
+        self.assertNotIn("https://weather-proxy.example.workers.dev", output)
+
     def test_bad_request_raises_input_error(self):
         client, session = make_client([FakeResponse(status_code=400, payload={})])
 
