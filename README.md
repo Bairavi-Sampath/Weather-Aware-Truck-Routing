@@ -4,7 +4,7 @@ Weather-aware truck routing assessment app. Enter an origin, destination, depart
 
 ## Live link
 
-**Live link: not available yet.** Hosted Render/Vercel deployment has not been completed or verified in this repository. Deployment manifests (`render.yaml` and `frontend/vercel.json`) are included; add the public app URL here after deployment.
+**Live app:** https://weather-aware-truck-routing-bairavi-s.vercel.app
 
 ## Features
 
@@ -291,7 +291,7 @@ Frontend tests use Vitest (node environment by default, with `jsdom` enabled in 
 - **Truck model:** ORS routing assumes the `driving-hgv` profile with `(load + 35,000 lb)` as the vehicle weight. Risk load rules use only the entered load. Height, width, axle limits, hazmat, tolls, live traffic, turn-by-turn navigation, and road-level restrictions are not modeled.
 - **No driver rest breaks:** ETAs are continuous driving durations from ORS; hours-of-service/rest breaks are not included.
 - **Upstream services and latency:** live planning requires openrouteservice and Open-Meteo availability and the configured ORS key. Free-tier rate limits (including Open-Meteo's per-minute coordinate-cost limit), ORS latency, and Render free-tier cold starts can make requests slow. Independent left/right ORS candidate routes are requested in bounded parallel batches, Open-Meteo weather is cached and reused, and the API briefly retries per-minute weather limits within a wait budget; daily weather limits and longer waits return 429 immediately. The UI explains that the server may be waking up. Requests are synchronous.
-- **Hosted deployment:** Render/Vercel manifests exist, but deployment is not completed/verified here. `frontend/vercel.json` configures a static Vite build and does not itself include an `/api` rewrite; a split deployment must set `VITE_API_BASE_URL` to the backend `/api` URL and configure CORS on the backend.
+- **Hosted deployment:** The frontend is hosted on Vercel at https://weather-aware-truck-routing-bairavi-s.vercel.app and the Django API is hosted on Render (https://weatherroute-api-8iu4.onrender.com). `frontend/vercel.json` configures a static Vite build and does not itself include an `/api` rewrite; a split deployment must set `VITE_API_BASE_URL` to the backend `/api` URL and configure CORS on the backend.
 - **Weather fidelity:** Open-Meteo grid forecast data is used at checkpoint/heatmap coordinates with the documented timing rules. No interpolation, historical data, radar nowcasting, or synthetic weather fallback is implemented.
 - **Map tiles:** Leaflet loads public OpenStreetMap tiles over the internet; an offline or blocked tile server leaves the basemap blank even if routes are present.
 - **Stateless scope:** no login, database, saved trips, history, settings, or server-side persistence. Risk levels and displayed values are always taken from the Django API response.
