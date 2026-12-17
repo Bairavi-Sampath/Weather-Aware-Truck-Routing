@@ -47,19 +47,19 @@ export function MapBottomOverlay({
 
   return (
     <div className="pointer-events-none absolute right-2 bottom-7 left-2 z-[650] flex justify-center sm:right-4 sm:left-4">
-      <div className="pointer-events-auto w-full max-w-3xl rounded-2xl border border-slate-700/80 bg-slate-950/90 px-3 py-2.5 shadow-2xl backdrop-blur-md sm:px-4 sm:py-3">
+      <div className="pointer-events-auto w-full max-w-3xl rounded-2xl border border-border/80 bg-card/90 px-3 py-2.5 shadow-[var(--shadow-float)] backdrop-blur-md sm:px-4 sm:py-3">
         {data && formattedHour && (
-          <div className="mb-2.5 border-b border-slate-800/90 pb-2.5">
+          <div className="mb-2.5 border-b border-border/90 pb-2.5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
               <label
                 htmlFor="heatmap-hour"
-                className="text-xs font-semibold text-slate-100 sm:text-sm"
+                className="text-xs font-semibold text-foreground sm:text-sm"
               >
                 Heatmap forecast: departure + {selectedHour} h
               </label>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-foreground/80">
                 {formattedHour}{' '}
-                <span className="text-slate-500">({timeZone})</span>
+                <span className="text-muted">({timeZone})</span>
               </p>
             </div>
             <input
@@ -73,9 +73,9 @@ export function MapBottomOverlay({
                 onSelectedHourChange(Number(event.target.value))
               }
               aria-valuetext={`Departure plus ${selectedHour} hours, ${formattedHour}`}
-              className="mt-1.5 w-full cursor-pointer accent-sky-400"
+              className="mt-1.5 w-full cursor-pointer accent-primary"
             />
-            <div className="flex justify-between text-[10px] text-slate-500">
+            <div className="flex justify-between text-[10px] text-muted">
               <span>Departure +0 h</span>
               <span>+24 h</span>
               <span>+48 h</span>
@@ -83,7 +83,7 @@ export function MapBottomOverlay({
             {heatNotice && (
               <p
                 role="status"
-                className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-4 text-amber-100"
+                className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-4 text-warning-text"
               >
                 {heatNotice}
               </p>
@@ -93,15 +93,15 @@ export function MapBottomOverlay({
 
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               Risk legend
             </span>
-            <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-200">
+            <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground">
               {RISK_LEVELS.map((level) => (
                 <li key={level} className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="inline-block h-2.5 w-2.5 rounded-full border border-white/25"
+                    className="inline-block h-2.5 w-2.5 rounded-full border border-foreground/25"
                     style={{ backgroundColor: riskColor(level) }}
                   />
                   {level}
@@ -110,7 +110,7 @@ export function MapBottomOverlay({
               <li className="inline-flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
-                  className="inline-block h-2.5 w-2.5 rounded-full border border-white/25"
+                  className="inline-block h-2.5 w-2.5 rounded-full border border-foreground/25"
                   style={{ backgroundColor: riskColor(null) }}
                 />
                 Unavailable
@@ -118,7 +118,7 @@ export function MapBottomOverlay({
             </ul>
           </div>
 
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-muted">
             {data ? (
               <>
                 Data:{' '}
@@ -126,7 +126,7 @@ export function MapBottomOverlay({
                   href="https://www.openstreetmap.org/copyright"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-sky-300 underline decoration-sky-500/40 underline-offset-2 hover:text-sky-200"
+                  className="text-primary-text underline decoration-primary/40 underline-offset-2 hover:text-primary-hover"
                 >
                   OpenStreetMap
                 </a>{' '}
@@ -135,7 +135,7 @@ export function MapBottomOverlay({
                   href="https://openrouteservice.org/"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-sky-300 underline decoration-sky-500/40 underline-offset-2 hover:text-sky-200"
+                  className="text-primary-text underline decoration-primary/40 underline-offset-2 hover:text-primary-hover"
                 >
                   openrouteservice
                 </a>{' '}
@@ -144,7 +144,7 @@ export function MapBottomOverlay({
                   href="https://open-meteo.com/"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-sky-300 underline decoration-sky-500/40 underline-offset-2 hover:text-sky-200"
+                  className="text-primary-text underline decoration-primary/40 underline-offset-2 hover:text-primary-hover"
                 >
                   Open-Meteo
                 </a>

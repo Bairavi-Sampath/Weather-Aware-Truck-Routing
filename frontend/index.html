@@ -8,6 +8,28 @@
       content="Weather-aware truck routing with checkpoint ETAs, risk levels, and a 48-hour corridor heatmap."
     />
     <title>WeatherRoute — Weather-Aware Truck Routing</title>
+    <script>
+      ;(function () {
+        try {
+          var stored = localStorage.getItem('weatherroute-theme')
+          var preference =
+            stored === 'light' || stored === 'dark' || stored === 'system'
+              ? stored
+              : 'system'
+          var prefersDark =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches
+          var dark =
+            preference === 'dark' || (preference === 'system' && prefersDark)
+          var root = document.documentElement
+          root.classList.toggle('dark', dark)
+          root.dataset.theme = dark ? 'dark' : 'light'
+          root.style.colorScheme = dark ? 'dark' : 'light'
+        } catch (error) {
+          /* Keep the default light theme if storage or matchMedia is blocked. */
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

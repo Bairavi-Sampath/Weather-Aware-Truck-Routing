@@ -25,6 +25,7 @@ const fake = vi.hoisted(() => {
     markers: [] as any[],
     heatLayers: [] as any[],
     fitBoundsCalls: [] as any[],
+    setViewCalls: [] as any[],
   }
 
   function reset() {
@@ -35,6 +36,7 @@ const fake = vi.hoisted(() => {
     state.markers.length = 0
     state.heatLayers.length = 0
     state.fitBoundsCalls.length = 0
+    state.setViewCalls.length = 0
   }
 
   function map(container: any, options: any) {
@@ -54,6 +56,10 @@ const fake = vi.hoisted(() => {
       },
       fitBounds(bounds: any, fitOptions: any) {
         state.fitBoundsCalls.push({ bounds, options: fitOptions })
+      },
+      setView(center: any, zoom: any, options?: any) {
+        state.setViewCalls.push({ center, zoom, options })
+        return mapObject
       },
       invalidateSize() {
         mapObject.invalidateSizeCount += 1
@@ -449,6 +455,8 @@ describe('TripMap', () => {
   function renderMap(
     props: Partial<{
       data: PlanResponse | null
+      origin: PlanResponse['origin'] | null
+      destination: PlanResponse['destination'] | null
       selectedRouteId: string | null
       selectedHour: number
       timeZone: string
@@ -460,6 +468,8 @@ describe('TripMap', () => {
       root.render(
         <TripMap
           data={data}
+          origin={props.origin ?? null}
+          destination={props.destination ?? null}
           selectedRouteId={props.selectedRouteId ?? 'A'}
           selectedHour={props.selectedHour ?? 0}
           timeZone={props.timeZone ?? 'America/Los_Angeles'}
@@ -497,14 +507,30 @@ describe('TripMap', () => {
       [45.5231, -122.6765],
     ])
 
-    expect(state.polylines).toHaveLength(2)
+    expect(state.polylines).toHaveLength(4)
     expect(state.polylines[0].options.color).toBe('#34d399')
     expect(state.polylines[0].options.weight).toBe(7)
-    expect(state.polylines[0].options.opacity).toBe(1)
+    expect(state.polylines[0].options.opacity).toBe(0)
     expect(state.polylines[1].options.weight).toBe(3)
     expect(state.polylines[1].options.opacity).toBe(0.45)
     expect(state.polylines[1].tooltip.text).toBe(
       'Route B — Longer alternative',
+    )
+
+    const segmentGroup = state.layerGroups[2]
+    expect(segmentGroup.layers).toHaveLength(2)
+    expect(segmentGroup.layers[0].options.color).toBe(RISK_COLORS.Low)
+    expect(segmentGroup.layers[1].options.color).toBe(RISK_COLORS.Moderate)
+    expect(segmentGroup.layers[0].options.weight).toBe(7)
+    expect(segmentGroup.layers[0].options.opacity).toBe(1)
+    expect(segmentGroup.layers[0].latlngs[0]).toEqual([47.6062, -122.3321])
+    expect(
+      segmentGroup.layers[1].latlngs[
+        segmentGroup.layers[1].latlngs.length - 1
+      ],
+    ).toEqual([45.5231, -122.6765])
+    expect(segmentGroup.layers[0].latlngs[segmentGroup.layers[0].latlngs.length - 1]).toEqual(
+      segmentGroup.layers[1].latlngs[0],
     )
 
     expect(state.heatLayers).toHaveLength(5)
@@ -560,7 +586,7 @@ describe('TripMap', () => {
 
     const state = fake.state
     expect(state.maps).toHaveLength(1)
-    expect(state.polylines).toHaveLength(2)
+    expect(state.polylines).toHaveLength(4)
     expect(state.heatLayers).toHaveLength(5)
     expect(state.markers).toHaveLength(2)
     for (const layer of state.heatLayers) {
@@ -598,13 +624,18 @@ describe('TripMap', () => {
     await flushEffects()
 
     expect(state.maps).toHaveLength(1)
-    expect(state.polylines).toHaveLength(2)
+    expect(state.polylines.length).toBeGreaterThanOrEqual(4)
     expect(state.fitBoundsCalls).toHaveLength(1)
     expect(state.heatLayers).toHaveLength(5)
     expect(state.polylines[0].options.weight).toBe(5)
     expect(state.polylines[0].options.opacity).toBe(0.9)
     expect(state.polylines[1].options.weight).toBe(8)
-    expect(state.polylines[1].options.opacity).toBe(1)
+    expect(state.polylines[1].options.opacity).toBe(0)
+    const routeBSegments = state.layerGroups[2].layers
+    expect(routeBSegments).toHaveLength(2)
+    expect(routeBSegments[0].options.color).toBe(RISK_COLORS.Low)
+    expect(routeBSegments[1].options.color).toBe('#94a3b8')
+    expect(routeBSegments[0].options.weight).toBe(8)
 
     const checkpointGroup = state.layerGroups[1]
     expect(checkpointGroup.layers).toHaveLength(2)
@@ -664,5 +695,74 @@ describe('TripMap', () => {
     for (const layer of fake.state.heatLayers) {
       expect(layer.latlngs).toEqual([])
     }
+  })
+
+  it('shows selected place markers and focuses the map before planning', async () => {
+    const origin = fixture.origin
+    const destination = fixture.destination
+    renderMap({ data: null, origin, destination: null })
+    await flushEffects()
+
+    const state = fake.state
+    const placeGroup = state.layerGroups[3]
+    expect(placeGroup.layers).toHaveLength(1)
+    expect(placeGroup.layers[0].tooltip.text).toBe(
+      'Origin · Seattle, WA, USA',
+    )
+    expect(placeGroup.layers[0].options.fillColor).toBe('#2196d2')
+    expect(state.setViewCalls).toEqual([
+      { center: [origin.lat, origin.lon], zoom: 9, options: undefined },
+    ])
+    expect(state.fitBoundsCalls).toHaveLength(0)
+
+    renderMap({ data: null, origin, destination })
+    await flushEffects()
+
+    expect(placeGroup.layers).toHaveLength(2)
+    expect(placeGroup.layers[1].tooltip.text).toBe(
+      'Destination · Portland, OR, USA',
+    )
+    expect(placeGroup.layers[1].options.fillColor).toBe('#38bdf8')
+    expect(state.fitBoundsCalls).toHaveLength(1)
+    expect(state.fitBoundsCalls[0].bounds.coordinates).toEqual([
+      [origin.lat, origin.lon],
+      [destination.lat, destination.lon],
+    ])
+    expect(state.fitBoundsCalls[0].options.maxZoom).toBe(10)
+
+    renderMap({ data: fixture })
+    await flushEffects()
+
+    expect(placeGroup.layers).toHaveLength(0)
+    expect(state.fitBoundsCalls).toHaveLength(2)
+    expect(state.layerGroups[1].layers).toHaveLength(2)
+    expect(state.layerGroups[2].layers).toHaveLength(2)
+  })
+
+  it('clears route and checkpoint layers when plan data is cleared', async () => {
+    renderMap()
+    await flushEffects()
+
+    const state = fake.state
+    expect(state.layerGroups[0].layers).toHaveLength(2)
+    expect(state.layerGroups[1].layers).toHaveLength(2)
+    expect(state.layerGroups[2].layers).toHaveLength(2)
+
+    renderMap({
+      data: null,
+      origin: fixture.origin,
+      destination: fixture.destination,
+    })
+    await flushEffects()
+
+    expect(state.layerGroups[0].layers).toHaveLength(0)
+    expect(state.layerGroups[1].layers).toHaveLength(0)
+    expect(state.layerGroups[2].layers).toHaveLength(0)
+    expect(state.layerGroups[3].layers).toHaveLength(2)
+    expect(state.fitBoundsCalls).toHaveLength(2)
+    expect(state.fitBoundsCalls[1].bounds.coordinates).toEqual([
+      [fixture.origin.lat, fixture.origin.lon],
+      [fixture.destination.lat, fixture.destination.lon],
+    ])
   })
 })

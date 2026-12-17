@@ -102,22 +102,22 @@ export function PlaceSearch({
   if (selected) {
     return (
       <div>
-        <p className="text-xs font-medium text-slate-300">{label}</p>
-        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/5 px-3 py-2">
-          <p className="min-w-0 break-words text-sm font-medium text-slate-100">
+        <p className="text-xs font-medium text-foreground">{label}</p>
+        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-soft/60 px-3 py-2">
+          <p className="min-w-0 break-words text-sm font-medium text-foreground">
             {selected.label}
           </p>
           <button
             type="button"
             onClick={handleChangePlace}
             disabled={disabled}
-            className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="shrink-0 rounded-lg border border-border bg-field px-2.5 py-1 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50"
           >
             Change {label.toLowerCase()}
           </button>
         </div>
         {error && (
-          <p id={errorId} role="alert" className="mt-1.5 text-xs text-rose-300">
+          <p id={errorId} role="alert" className="mt-1.5 text-xs text-danger-text">
             {error}
           </p>
         )}
@@ -133,7 +133,7 @@ export function PlaceSearch({
     <div>
       <label
         htmlFor={inputId}
-        className="block text-xs font-medium text-slate-300"
+        className="block text-xs font-medium text-foreground"
       >
         {label}
       </label>
@@ -159,20 +159,20 @@ export function PlaceSearch({
           disabled={disabled}
           aria-invalid={Boolean(error || searchError)}
           aria-describedby={describedBy}
-          className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/30 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+          className="min-w-0 flex-1 rounded-xl border border-border bg-field px-3 py-2 text-base text-foreground placeholder:text-field-placeholder focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
         />
         <button
           type="button"
           onClick={runSearch}
           disabled={disabled || searching}
-          className="shrink-0 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+          className="shrink-0 rounded-xl border border-border bg-soft px-3 py-2 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
         >
           {searching ? 'Searching…' : 'Search'}
         </button>
       </div>
 
       {(searchError || error) && (
-        <p id={errorId} role="alert" className="mt-1.5 text-xs leading-5 text-rose-300">
+        <p id={errorId} role="alert" className="mt-1.5 text-xs leading-5 text-danger-text">
           {searchError ?? error}
         </p>
       )}
@@ -180,7 +180,7 @@ export function PlaceSearch({
       {searched && !searching && !searchError && results.length === 0 && (
         <p
           role="status"
-          className="mt-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs leading-5 text-slate-400"
+          className="mt-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs leading-5 text-muted"
         >
           No matching places found. Try a city, address, or landmark.
         </p>
@@ -189,7 +189,7 @@ export function PlaceSearch({
       {results.length > 0 && (
         <ul
           aria-label={`${label} search results`}
-          className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-1"
+          className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-[var(--shadow-card)]"
         >
           {results.map((result, index) => (
             <li key={`${result.id ?? 'place'}-${result.lat}-${result.lon}-${index}`}>
@@ -197,7 +197,7 @@ export function PlaceSearch({
                 type="button"
                 onClick={() => handleSelect(result)}
                 disabled={disabled}
-                className="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-slate-800 focus:bg-slate-800 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-lg px-3 py-2 text-left text-sm text-foreground transition hover:bg-soft focus:bg-soft focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span className="block break-words font-medium">
                   {result.label}

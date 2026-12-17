@@ -3,6 +3,7 @@ import * as L from 'leaflet'
 
 import type {
   PlanCheckpoint,
+  PlanPlaceInput,
   PlanResponse,
   RiskLevel,
 } from '../lib/api'
@@ -17,6 +18,7 @@ import {
   heatLayerOptionsForLevel,
   RISK_LEVELS,
   riskColor,
+  riskSegmentsForRoute,
   routeLineColor,
   type HeatDataForHour,
 } from '../lib/mapDisplay'
@@ -24,6 +26,8 @@ import { formatLocalDateTime, formatNumber, riskLabel } from '../lib/planForm'
 
 interface TripMapProps {
   data: PlanResponse | null
+  origin?: PlanPlaceInput | null
+  destination?: PlanPlaceInput | null
   selectedRouteId: string | null
   selectedHour: number
   timeZone: string
@@ -129,6 +133,8 @@ function createCheckpointPopup(
 
 export function TripMap({
   data,
+  origin = null,
+  destination = null,
   selectedRouteId,
   selectedHour,
   timeZone,
@@ -137,7 +143,9 @@ export function TripMap({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
   const routeGroupRef = useRef<L.LayerGroup | null>(null)
+  const routeSegmentGroupRef = useRef<L.LayerGroup | null>(null)
   const checkpointGroupRef = useRef<L.LayerGroup | null>(null)
+  const placeGroupRef = useRef<L.LayerGroup | null>(null)
   const routeLinesRef = useRef<RouteLineEntry[]>([])
   const heatLayersRef = useRef<Partial<Record<RiskLevel, HeatLayerLike>> | null>(
     null,
@@ -194,6 +202,8 @@ export function TripMap({
 
     routeGroupRef.current = L.layerGroup().addTo(map)
     checkpointGroupRef.current = L.layerGroup().addTo(map)
+    routeSegmentGroupRef.current = L.layerGroup().addTo(map)
+    placeGroupRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
 
     let cancelled = false
@@ -236,7 +246,9 @@ export function TripMap({
       heatLayersRef.current = null
       routeLinesRef.current = []
       routeGroupRef.current = null
+      routeSegmentGroupRef.current = null
       checkpointGroupRef.current = null
+      placeGroupRef.current = null
       mapRef.current = null
       map.remove()
     }
@@ -270,7 +282,7 @@ export function TripMap({
     })
   }, [data])
 
-  // Create the route polylines for the plan.
+  // Create the base route polylines for the plan.
   useEffect(() => {
     const group = routeGroupRef.current
     if (!group) return
@@ -318,20 +330,54 @@ export function TripMap({
     }
   }, [data])
 
-  // Update route highlighting without recreating map layers.
+  // Update base route visibility and draw the selected route as checkpoint
+  // risk-coloured segments using backend risk levels and owned distances.
   useEffect(() => {
+    const segmentGroup = routeSegmentGroupRef.current
+    if (!segmentGroup) return
+    segmentGroup.clearLayers()
+
     for (const entry of routeLinesRef.current) {
       const isSelected = entry.routeId === selectedRouteId
       const isRecommended = entry.isRecommended
       entry.line.setStyle({
         color: routeLineColor(entry.index, isRecommended),
         weight: isSelected ? (isRecommended ? 7 : 8) : isRecommended ? 5 : 3,
-        opacity: isSelected ? 1 : isRecommended ? 0.9 : 0.45,
+        opacity: isSelected ? 0 : isRecommended ? 0.9 : 0.45,
       })
-      // Keep the selected route visible, but keep the recommended route on
-      // top when routes share a road segment.
+      // Keep the selected route and recommended route visible in layer order;
+      // risk segments are added below before being brought to front.
       if (isSelected) entry.line.bringToFront()
       if (isRecommended) entry.line.bringToFront()
+    }
+
+    if (!data || !selectedRouteId) return
+    const selectedRoute = data.routes.find(
+      (route) => route.route_id === selectedRouteId,
+    )
+    if (!selectedRoute) return
+
+    const segments = riskSegmentsForRoute(selectedRoute)
+    const weight =
+      data.recommended_route_id === selectedRoute.route_id ? 7 : 8
+    for (const segment of segments) {
+      const line = L.polyline(segment.coordinates, {
+        pane: 'weatherroute-routes',
+        color: segment.color,
+        weight,
+        opacity: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+      })
+      line.bindTooltip(
+        `Route ${selectedRoute.route_id}${selectedRoute.label ? ` — ${selectedRoute.label}` : ''} · ${riskLabel(segment.level)} · ${formatNumber(segment.ownedMiles, 1)} mi owned`,
+        { sticky: true },
+      )
+      line.on('click', () =>
+        onSelectRouteRef.current(selectedRoute.route_id),
+      )
+      line.addTo(segmentGroup)
+      line.bringToFront()
     }
   }, [data, selectedRouteId])
 
@@ -393,18 +439,83 @@ export function TripMap({
     }
   }, [data, selectedRouteId, timeZone])
 
+  // Show selected trip places before planning and clear them once a plan is
+  // displayed (the plan's checkpoint markers represent origin/destination).
+  useEffect(() => {
+    const group = placeGroupRef.current
+    if (!group) return
+    group.clearLayers()
+    if (data) return
+
+    const places: {
+      kind: string
+      place: PlanPlaceInput
+      fillColor: string
+    }[] = []
+    if (origin) {
+      places.push({ kind: 'Origin', place: origin, fillColor: '#2196d2' })
+    }
+    if (destination) {
+      places.push({
+        kind: 'Destination',
+        place: destination,
+        fillColor: '#38bdf8',
+      })
+    }
+
+    for (const { kind, place, fillColor } of places) {
+      const marker = L.circleMarker([place.lat, place.lon], {
+        pane: 'weatherroute-checkpoints',
+        radius: 8,
+        color: '#ffffff',
+        weight: 2.5,
+        fillColor,
+        fillOpacity: 0.95,
+        opacity: 1,
+      })
+      marker.bindTooltip(`${kind} · ${place.label || kind}`, {
+        permanent: true,
+        direction: 'top',
+        offset: [0, -10],
+        className: 'weatherroute-endpoint-label',
+      })
+      marker.addTo(group)
+    }
+  }, [data, origin, destination])
+
+  // Before planning, focus the selected place or fit both selected places.
+  // Once a plan exists, the route-fitting effect above owns the viewport.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || data) return
+    if (origin && destination) {
+      const bounds = L.latLngBounds([
+        [origin.lat, origin.lon],
+        [destination.lat, destination.lon],
+      ])
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, { padding: [48, 48], maxZoom: 10 })
+      }
+      return
+    }
+    const place = origin ?? destination
+    if (place) {
+      map.setView([place.lat, place.lon], 9)
+    }
+  }, [data, origin, destination])
+
   return (
     <div className="relative h-full w-full">
       <div
         ref={containerRef}
         role="region"
         aria-label="Map showing all routes, checkpoint risk markers, and the corridor heatmap"
-        className="h-full w-full bg-slate-950"
+        className="h-full w-full bg-map"
       />
       {heatError && (
         <p
           role="status"
-          className="absolute top-3 left-1/2 z-[650] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-lg border border-amber-500/40 bg-slate-950/95 px-3 py-2 text-xs text-amber-100 shadow-lg"
+          className="absolute top-3 left-1/2 z-[650] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-lg border border-warning/40 bg-card/95 px-3 py-2 text-xs text-warning-text shadow-[var(--shadow-float)] backdrop-blur-md"
         >
           {heatError}
         </p>

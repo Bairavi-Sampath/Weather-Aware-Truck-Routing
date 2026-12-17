@@ -9,11 +9,13 @@ import type {
   HeatmapHour,
   HeatmapPoint,
   PlanCheckpoint,
+  PlanPlaceInput,
   PlanResponse,
   RiskLevel,
   RiskResult,
 } from './lib/api'
 import {
+  formatLocalDateTime,
   getBrowserTimeZone,
   localDateTimeToUtcIso,
 } from './lib/planForm'
@@ -23,6 +25,8 @@ vi.mock('./components/TripMap', async () => {
   return {
     TripMap: (props: {
       data: PlanResponse | null
+      origin?: PlanPlaceInput | null
+      destination?: PlanPlaceInput | null
       selectedRouteId: string | null
       selectedHour: number
     }) =>
@@ -31,6 +35,8 @@ vi.mock('./components/TripMap', async () => {
         'data-has-plan': String(Boolean(props.data)),
         'data-selected-route': props.selectedRouteId ?? '',
         'data-selected-hour': String(props.selectedHour),
+        'data-origin': props.origin?.label ?? '',
+        'data-destination': props.destination?.label ?? '',
       }),
   }
 })
@@ -482,6 +488,11 @@ describe('App planning form', () => {
 
     expect(container.textContent).toContain('Change origin')
     expect(container.textContent).toContain('Change destination')
+    const mapBeforePlan = container.querySelector(
+      '[data-testid="trip-map"]',
+    ) as HTMLElement | null
+    expect(mapBeforePlan?.dataset.origin).toBe('Seattle, WA, USA')
+    expect(mapBeforePlan?.dataset.destination).toBe('Portland, OR, USA')
 
     const departureInput = container.querySelector(
       '#departure-local',
@@ -978,5 +989,136 @@ describe('App planning form', () => {
       'Corridor heatmap data is unavailable for this trip.',
     )
     expect(text).toContain('Select a route to see its checkpoint timeline.')
+  })
+
+  it('shows selected route weather highs above the timeline with mile and ETA', async () => {
+    const plan = planFixture()
+    plan.routes[0].checkpoints = [
+      {
+        ...plan.routes[0].checkpoints[0],
+        weather: {
+          wind_speed_mph: 12,
+          rain_inches: 0.1,
+          snowfall_inches: 0,
+        },
+      },
+      {
+        ...plan.routes[0].checkpoints[1],
+        eta_utc: '2026-12-19T23:45:00+00:00',
+        weather: {
+          wind_speed_mph: 25,
+          rain_inches: 0.5,
+          snowfall_inches: 1.2,
+        },
+      },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/geocode?')) {
+          const result = url.includes('Seattle')
+            ? SEATTLE_RESULT
+            : PORTLAND_RESULT
+          return Promise.resolve(
+            jsonResponse({ query: result.name, results: [result] }),
+          )
+        }
+        return Promise.resolve(jsonResponse(plan))
+      }),
+    )
+    renderApp()
+
+    await choosePlace(container, 'Origin', 'Seattle, WA', 'Seattle, WA, USA')
+    await choosePlace(
+      container,
+      'Destination',
+      'Portland, OR',
+      'Portland, OR, USA',
+    )
+    const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
+    act(() => {
+      setControlValue(loadInput, '20000')
+    })
+    await submitForm()
+    await waitForUi()
+
+    const text = container.textContent ?? ''
+    expect(text).toContain('Route weather highs')
+    expect(text).toContain('Highest wind')
+    expect(text).toContain('25 mph')
+    expect(text).toContain('Highest rain')
+    expect(text).toContain('0.5 in')
+    expect(text).toContain('Highest snow')
+    expect(text).toContain('1.2 in')
+    expect(text).toContain('Mile 40')
+    const expectedEta = formatLocalDateTime('2026-12-19T23:45:00+00:00', {
+      timeZone: getBrowserTimeZone(),
+    })
+    expect(text).toContain(expectedEta)
+
+    const highlights = container.querySelector('#weather-highlights-heading')
+    const timeline = container.querySelector('#checkpoint-timeline-heading')
+    expect(highlights).toBeTruthy()
+    expect(timeline).toBeTruthy()
+    expect(
+      highlights!.compareDocumentPosition(timeline!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('clears old routes when a place changes after planning', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/geocode?')) {
+          const result = url.includes('Seattle')
+            ? SEATTLE_RESULT
+            : PORTLAND_RESULT
+          return Promise.resolve(
+            jsonResponse({ query: result.name, results: [result] }),
+          )
+        }
+        return Promise.resolve(jsonResponse(planFixture()))
+      }),
+    )
+    renderApp()
+
+    await choosePlace(container, 'Origin', 'Seattle, WA', 'Seattle, WA, USA')
+    await choosePlace(
+      container,
+      'Destination',
+      'Portland, OR',
+      'Portland, OR, USA',
+    )
+    const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
+    act(() => {
+      setControlValue(loadInput, '20000')
+    })
+    await submitForm()
+    await waitForUi()
+
+    let map = container.querySelector('[data-testid="trip-map"]') as HTMLElement
+    expect(map.dataset.hasPlan).toBe('true')
+    expect(container.textContent).toContain('Compare routes')
+    expect(container.textContent).toContain('Route weather highs')
+
+    const changeOriginButton = Array.from(
+      container.querySelectorAll('button'),
+    ).find((button) => button.textContent?.includes('Change origin'))
+    expect(changeOriginButton).toBeTruthy()
+    act(() => {
+      changeOriginButton!.click()
+    })
+    await waitForUi()
+
+    map = container.querySelector('[data-testid="trip-map"]') as HTMLElement
+    expect(map.dataset.hasPlan).toBe('false')
+    expect(map.dataset.origin).toBe('')
+    expect(map.dataset.destination).toBe('Portland, OR, USA')
+    expect(container.textContent).not.toContain('Compare routes')
+    expect(container.textContent).not.toContain('Route weather highs')
+    expect(container.textContent).not.toContain('Direct')
   })
 })
