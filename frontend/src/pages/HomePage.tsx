@@ -2,35 +2,54 @@ import {
   ArrowRight,
   BookOpen,
   ChevronRight,
-  CloudSun,
-  Map,
+  CloudLightning,
+  CloudSunRain,
   Route,
   ShieldAlert,
 } from 'lucide-react'
 
 import { navigateToPage } from '../lib/hashRoute'
-import { EXAMPLE_TRIPS } from '../lib/planForm'
+import {
+  RISK_COLORS,
+  RISK_LEVELS,
+  UNAVAILABLE_COLOR,
+} from '../lib/mapDisplay'
+import { EXAMPLE_TRIPS, formatNumber } from '../lib/planForm'
 import { useTripState } from '../state/TripContext'
 
-const FEATURES = [
+const CAPABILITIES = [
   {
     title: 'Compare HGV routes',
     description:
-      'See up to three truck routes with duration, mileage, risk-by-mile breakdown, and a clear recommendation.',
+      'Generate and compare up to three alternative truck routes using distance, estimated travel time and weather-risk exposure.',
     Icon: Route,
   },
   {
     title: 'Inspect checkpoint weather',
     description:
-      'Review each checkpoint’s ETA, wind, rain, snow, risk level, and the risk reason returned by the planner.',
-    Icon: CloudSun,
+      'Explore estimated arrival times, wind speed, rainfall, snowfall and risk explanations at individual route checkpoints.',
+    Icon: CloudSunRain,
   },
   {
     title: 'Scrub the corridor forecast',
     description:
-      'Move the forecast slider from departure through +48 hours to see corridor heatmap risk hour by hour.',
-    Icon: Map,
+      'Explore how weather risk changes along the route using an interactive 0–48-hour forecast heatmap.',
+    Icon: CloudLightning,
   },
+] as const
+
+const RISK_REFERENCE: readonly { label: string; color: string }[] = [
+  ...RISK_LEVELS.map((level) => ({
+    label: level,
+    color: RISK_COLORS[level],
+  })),
+  { label: 'Unavailable', color: UNAVAILABLE_COLOR },
+]
+
+const LOAD_RULES = [
+  'Wind ≥55 mph → No Travel, regardless of load.',
+  'Wind 45–54 mph + load >30,000 lb → No Travel.',
+  'Wind 35–44 mph + load >40,000 lb → Severe.',
 ] as const
 
 export function HomePage() {
@@ -38,35 +57,26 @@ export function HomePage() {
 
   return (
     <main className="min-h-0 flex-1 overflow-y-auto bg-background">
-      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-10 lg:py-14">
+      <div className="mx-auto w-full max-w-6xl px-4 py-4 sm:px-6 sm:py-5">
         <section
           aria-labelledby="home-heading"
-          className="relative overflow-hidden rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8 lg:p-10"
+          className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5"
         >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-soft opacity-80 blur-3xl"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-accent/10 blur-3xl"
-          />
-          <div className="relative max-w-2xl">
-            <p className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary-text">
-              <CloudSun aria-hidden="true" className="h-3.5 w-3.5" />
-              Weather-aware truck routing
-            </p>
-            <h1
-              id="home-heading"
-              className="mt-4 text-3xl font-semibold leading-[1.1] tracking-[-0.03em] text-foreground sm:text-4xl lg:text-5xl"
-            >
-              Plan truck routes around the weather.
-            </h1>
-            <p className="mt-4 max-w-xl text-sm leading-6 text-muted sm:text-base">
-              Compare up to three HGV routes, check checkpoint weather and
-              risk, and review a 48-hour corridor forecast before you depart.
-            </p>
-            <div className="mt-6 flex flex-wrap gap-3">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+            <div className="min-w-0 max-w-3xl">
+              <h1
+                id="home-heading"
+                className="text-[26px] font-semibold leading-[1.1] tracking-[-0.03em] text-foreground sm:text-[30px] lg:text-[32px]"
+              >
+                Plan truck routes around the weather.
+              </h1>
+              <p className="mt-2 max-w-2xl text-[13px] leading-5 text-muted sm:text-sm sm:leading-6">
+                Compare alternative HGV routes, evaluate weather risks and
+                identify safer journeys using weather-aware route intelligence.
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
               <a
                 href="#/planner"
                 className="group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_1px_2px_rgb(197_138_75_/_0.28)] transition hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
@@ -88,53 +98,21 @@ export function HomePage() {
           </div>
         </section>
 
-        <section aria-labelledby="features-heading" className="mt-6">
-          <h2 id="features-heading" className="sr-only">
-            What WeatherRoute shows
-          </h2>
-          <ul className="grid gap-3 md:grid-cols-3">
-            {FEATURES.map(({ title, description, Icon }) => (
-              <li
-                key={title}
-                className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)]"
-              >
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-soft text-primary-text">
-                  <Icon aria-hidden="true" className="h-4 w-4" />
-                </span>
-                <h3 className="mt-3 text-sm font-semibold text-foreground">
-                  {title}
-                </h3>
-                <p className="mt-1.5 text-[12px] leading-5 text-muted">
-                  {description}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section
-          aria-labelledby="home-examples-heading"
-          className="mt-6 rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
-                Example trips
-              </p>
-              <h2
-                id="home-examples-heading"
-                className="mt-0.5 text-base font-semibold tracking-[-0.01em] text-foreground"
-              >
-                Start from a sample lane
-              </h2>
-            </div>
-            <p className="flex max-w-sm items-center gap-1.5 text-[11px] leading-4 text-muted">
-              <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              Loads the planner form only. No trip is planned until you submit.
+        <section aria-labelledby="home-examples-heading" className="mt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <h2
+              id="home-examples-heading"
+              className="text-[15px] font-semibold tracking-[-0.01em] text-foreground"
+            >
+              Example Trips
+            </h2>
+            <p className="text-[11px] leading-4 text-muted">
+              Loads the planner form only. No planning request is made until
+              you submit.
             </p>
           </div>
 
-          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
             {EXAMPLE_TRIPS.map((trip) => (
               <button
                 key={trip.id}
@@ -144,17 +122,22 @@ export function HomePage() {
                   applyExampleTrip(trip)
                   navigateToPage('planner')
                 }}
-                className="group flex min-h-11 min-w-0 items-center gap-3 rounded-xl border border-border bg-surface/60 p-3 text-left transition hover:border-primary/40 hover:bg-soft/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
+                className="group flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left shadow-[var(--shadow-card)] transition hover:border-primary/40 hover:bg-soft/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-primary-text">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-primary-text">
                   <Route aria-hidden="true" className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-[12px] font-semibold leading-5 text-foreground">
-                    {trip.name}
+                    {trip.origin.label}
+                    <span aria-hidden="true" className="px-1 text-muted">
+                      →
+                    </span>
+                    {trip.destination.label}
                   </span>
-                  <span className="mt-0.5 block text-[10px] leading-4 text-muted">
-                    {trip.summary}
+                  <span className="mt-0.5 block break-words text-[10px] leading-4 text-muted">
+                    Load {formatNumber(Number(trip.loadInput), 0)} lb ·
+                    Checkpoints every {trip.interval} mi
                   </span>
                 </span>
                 <ChevronRight
@@ -163,6 +146,92 @@ export function HomePage() {
                 />
               </button>
             ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="features-heading" className="mt-4">
+          <h2
+            id="features-heading"
+            className="text-[15px] font-semibold tracking-[-0.01em] text-foreground"
+          >
+            Weather intelligence for safer journeys
+          </h2>
+          <ul className="mt-2 grid gap-2 md:grid-cols-3">
+            {CAPABILITIES.map(({ title, description, Icon }) => (
+              <li
+                key={title}
+                className="min-w-0 rounded-xl border border-border bg-card p-3.5 shadow-[var(--shadow-card)]"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-soft text-primary-text">
+                    <Icon aria-hidden="true" className="h-4 w-4" />
+                  </span>
+                  <h3 className="min-w-0 text-[13px] font-semibold leading-5 text-foreground">
+                    {title}
+                  </h3>
+                </div>
+                <p className="mt-2 text-[11px] leading-[1.55] text-muted">
+                  {description}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section
+          aria-labelledby="risk-load-rules-heading"
+          className="mt-4 rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:px-5"
+        >
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:gap-5">
+            <div className="flex shrink-0 items-center gap-2 lg:w-40">
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-soft text-primary-text">
+                <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5" />
+              </span>
+              <h2
+                id="risk-load-rules-heading"
+                className="text-[13px] font-semibold leading-5 text-foreground"
+              >
+                Risk &amp; Load Rules
+              </h2>
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-muted">
+                Risk levels
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                {RISK_REFERENCE.map(({ label, color }) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-medium leading-4 text-foreground"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: color }}
+                    />
+                    {label}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="min-w-0 flex-[1.3]">
+              <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-muted">
+                Load-aware wind rules
+              </p>
+              <ul className="mt-1.5 space-y-1 text-[11px] leading-4 text-foreground">
+                {LOAD_RULES.map((rule) => (
+                  <li key={rule} className="flex items-start gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className="mt-1.5 inline-block h-1 w-1 shrink-0 rounded-full bg-primary"
+                    />
+                    <span className="min-w-0 break-words">{rule}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </section>
       </div>
