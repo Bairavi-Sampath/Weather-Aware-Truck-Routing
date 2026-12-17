@@ -29,6 +29,7 @@ vi.mock('./components/TripMap', async () => {
       destination?: PlanPlaceInput | null
       selectedRouteId: string | null
       selectedHour: number
+      layoutKey?: string | number
     }) =>
       React.createElement('div', {
         'data-testid': 'trip-map',
@@ -37,6 +38,7 @@ vi.mock('./components/TripMap', async () => {
         'data-selected-hour': String(props.selectedHour),
         'data-origin': props.origin?.label ?? '',
         'data-destination': props.destination?.label ?? '',
+        'data-layout-key': String(props.layoutKey ?? ''),
       }),
   }
 })
@@ -435,6 +437,9 @@ describe('App planning form', () => {
     vi.stubGlobal('fetch', fetchMock)
     renderApp()
 
+    expect(container.textContent).toContain('Start planning')
+    expect(container.textContent).toContain('48-hour forecast heatmap')
+
     await submitForm()
 
     expect(container.textContent).toContain('Search for and select an origin.')
@@ -476,6 +481,7 @@ describe('App planning form', () => {
     ) as HTMLElement | null
     expect(initialMap).toBeTruthy()
     expect(initialMap!.dataset.hasPlan).toBe('false')
+    expect(initialMap!.dataset.layoutKey).toBe('form')
     expect(container.textContent).toContain('Risk legend')
 
     await choosePlace(container, 'Origin', 'Seattle, WA', 'Seattle, WA, USA')
@@ -575,7 +581,10 @@ describe('App planning form', () => {
     expect(text).toContain('Direct')
     expect(text).toContain('Longer alternative')
     expect(text).toContain('Recommended')
-    expect(text).toContain('Travel time')
+    expect(text).toContain('Total duration')
+    expect(text).toContain('Total miles')
+    expect(text).toContain('Worst risk')
+    expect(text).toContain('Moderate')
     expect(text).toContain('40 mi')
     expect(text).toContain('2 h')
     expect(text).toContain('Low: 20 mi')
@@ -583,7 +592,8 @@ describe('App planning form', () => {
     expect(text).toContain('High: 0 mi')
     expect(text).toContain('Severe: 0 mi')
     expect(text).toContain('No Travel: 0 mi')
-    expect(text).toContain('Average risk: 0.50')
+    expect(text).toContain('Average risk')
+    expect(text).toContain('0.50')
     expect(text).toContain(
       'Incomplete route: weather data is unavailable at 1 of 2 checkpoints.',
     )
@@ -591,6 +601,16 @@ describe('App planning form', () => {
       'Average risk and risk-level miles are unavailable',
     )
     expect(text).toContain('Unavailable')
+    expect(text).toContain('Unavailable: 45 mi')
+    expect(container.querySelector('form')).toBeNull()
+    expect(text).toContain('Seattle, WA, USA → Portland, OR, USA')
+    expect(text).toContain('20,000 lb')
+    expect(text).toContain('Every 50 mi')
+    expect(
+      Array.from(container.querySelectorAll('button')).some(
+        (button) => button.textContent?.trim() === 'Edit',
+      ),
+    ).toBe(true)
     expect(text).toContain('Heatmap forecast: departure + 0 h')
     expect(text).toContain('Risk legend')
     expect(text).toContain('OpenStreetMap')
@@ -612,6 +632,7 @@ describe('App planning form', () => {
     expect(map!.dataset.hasPlan).toBe('true')
     expect(map!.dataset.selectedRoute).toBe('A')
     expect(map!.dataset.selectedHour).toBe('0')
+    expect(map!.dataset.layoutKey).toBe('summary')
 
     const callsBeforeSlider = fetchMock.mock.calls.length
     const hourSlider = container.querySelector(
@@ -652,8 +673,19 @@ describe('App planning form', () => {
       button.textContent?.includes('Direct'),
     )
     expect(routeAButton?.textContent).toContain('Recommended')
+    expect(routeAButton?.textContent).toContain('Average risk')
+    expect(routeAButton?.textContent).toContain('0.50')
+    expect(
+      routeAButton?.querySelector('[role="img"]')?.getAttribute('aria-label'),
+    ).toBe(
+      'Risk miles: Low 20 miles, Moderate 20 miles, High 0 miles, Severe 0 miles, No Travel 0 miles',
+    )
     expect(routeBButton!.textContent).toContain('Incomplete route')
+    expect(routeBButton!.textContent).toContain('Unavailable: 45 mi')
     expect(routeBButton!.textContent).not.toContain('Low:')
+    expect(
+      routeBButton!.querySelector('[role="img"]')?.getAttribute('aria-label'),
+    ).toBe('Unavailable: 45 miles')
     act(() => {
       routeBButton!.click()
     })
@@ -678,16 +710,27 @@ describe('App planning form', () => {
     await waitForUi()
 
     expect(timelineToggle!.getAttribute('aria-expanded')).toBe('true')
+    expect(container.textContent).toContain('Route weather highs')
     expect(container.textContent).toContain(`(${timeZone})`)
     expect(container.textContent).toContain('Unavailable')
     expect(container.textContent).toContain(
       'Weather data is unavailable: wind speed missing.',
     )
+    const timelineRows = container.querySelectorAll(
+      'ol[aria-label="Checkpoint timeline"] > li',
+    )
+    const destinationRow = timelineRows[timelineRows.length - 1]
+    expect(destinationRow?.textContent).toContain('Unavailable')
+    expect(destinationRow?.textContent).not.toContain('Low')
+    expect(
+      destinationRow?.querySelector('.wr-risk-badge')?.getAttribute('style'),
+    ).toContain('#94a3b8')
     expect(container.textContent).not.toContain('owns ')
     expect(fetchMock.mock.calls.length).toBe(callsBeforeSlider)
   })
 
-  it('shows API errors with code and retry guidance', async () => {
+  it('shows API errors with retry guidance and Retry preserves form inputs', async () => {
+    let planAttempts = 0
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL) => {
@@ -700,17 +743,21 @@ describe('App planning form', () => {
             jsonResponse({ query: result.name, results: [result] }),
           )
         }
-        return Promise.resolve(
-          jsonResponse(
-            {
-              error: {
-                code: 'ors_unavailable',
-                message: 'The routing service is temporarily unavailable.',
+        planAttempts += 1
+        if (planAttempts === 1) {
+          return Promise.resolve(
+            jsonResponse(
+              {
+                error: {
+                  code: 'ors_unavailable',
+                  message: 'The routing service is temporarily unavailable.',
+                },
               },
-            },
-            { status: 502, retryAfter: '5' },
-          ),
-        )
+              { status: 502, retryAfter: '5' },
+            ),
+          )
+        }
+        return Promise.resolve(jsonResponse(planFixture()))
       }),
     )
     renderApp()
@@ -737,6 +784,28 @@ describe('App planning form', () => {
     expect(text).not.toContain('ors_unavailable')
     expect(text).not.toContain('Retry-After:')
     expect(text).toContain('If the server was asleep, wait a moment')
+    expect(container.textContent).toContain('Seattle, WA, USA')
+    expect(container.textContent).toContain('Portland, OR, USA')
+    expect(
+      (container.querySelector('#load-lbs') as HTMLInputElement | null)?.value,
+    ).toBe('20000')
+
+    const retryButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Retry',
+    ) as HTMLButtonElement | undefined
+    expect(retryButton).toBeTruthy()
+    await act(async () => {
+      retryButton!.click()
+      await Promise.resolve()
+    })
+    await waitForUi()
+
+    expect(planAttempts).toBe(2)
+    expect(container.textContent).toContain('Route A — Direct')
+    expect(container.querySelector('form')).toBeNull()
+    expect(container.textContent).toContain(
+      'Seattle, WA, USA → Portland, OR, USA',
+    )
   })
 
   it('fills the form from an example trip without calling the API', async () => {
@@ -855,6 +924,7 @@ describe('App planning form', () => {
     ) as HTMLElement | null
     expect(initialMap).toBeTruthy()
     expect(initialMap!.dataset.hasPlan).toBe('false')
+    expect(initialMap!.dataset.layoutKey).toBe('form')
     expect(container.textContent).toContain('Risk legend')
 
     await choosePlace(container, 'Origin', 'Seattle, WA', 'Seattle, WA, USA')
@@ -931,8 +1001,28 @@ describe('App planning form', () => {
     expect(container.textContent).toContain('Fresh plan response.')
     expect(container.textContent).not.toContain('Outdated plan response.')
     expect(container.textContent).not.toContain('Outdated error response.')
-    expect(submitButton.disabled).toBe(false)
-    expect(submitButton.textContent).toContain('Plan trip')
+    expect(container.querySelector('form')).toBeNull()
+
+    const editButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Edit',
+    ) as HTMLButtonElement | undefined
+    expect(editButton).toBeTruthy()
+    act(() => {
+      editButton!.click()
+    })
+    await waitForUi()
+
+    expect(container.textContent).toContain('Fresh plan response.')
+    const restoredSubmit = container.querySelector(
+      'button[type="submit"]',
+    ) as HTMLButtonElement
+    expect(restoredSubmit.disabled).toBe(false)
+    expect(restoredSubmit.textContent).toContain('Plan trip')
+    expect(
+      (container.querySelector('#load-lbs') as HTMLInputElement).value,
+    ).toBe('20000')
+    expect(container.textContent).toContain('Change origin')
+    expect(container.textContent).toContain('Change destination')
   })
 
   it('shows clear empty states when no routes or heatmap points are returned', async () => {
@@ -1043,6 +1133,16 @@ describe('App planning form', () => {
     await submitForm()
     await waitForUi()
 
+    const timelineToggle = container.querySelector(
+      'button[aria-controls="checkpoint-timeline-panel"]',
+    ) as HTMLButtonElement
+    expect(timelineToggle).toBeTruthy()
+    expect(container.textContent).not.toContain('Route weather highs')
+    act(() => {
+      timelineToggle.click()
+    })
+    await waitForUi()
+
     const text = container.textContent ?? ''
     expect(text).toContain('Route weather highs')
     expect(text).toContain('Highest wind')
@@ -1058,16 +1158,23 @@ describe('App planning form', () => {
     expect(text).toContain(expectedEta)
 
     const highlights = container.querySelector('#weather-highlights-heading')
-    const timeline = container.querySelector('#checkpoint-timeline-heading')
+    const checkpointList = container.querySelector(
+      'ol[aria-label="Checkpoint timeline"]',
+    )
     expect(highlights).toBeTruthy()
-    expect(timeline).toBeTruthy()
+    expect(checkpointList).toBeTruthy()
     expect(
-      highlights!.compareDocumentPosition(timeline!) &
+      highlights!.compareDocumentPosition(checkpointList!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
   })
 
-  it('clears old routes when a place changes after planning', async () => {
+  it('collapses the form into a summary bar, keeps old results while editing, and replaces them on the next submit', async () => {
+    let planAttempts = 0
+    let resolveSecondPlan!: (response: Response) => void
+    const secondPlan = new Promise<Response>((resolve) => {
+      resolveSecondPlan = resolve
+    })
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL) => {
@@ -1080,7 +1187,10 @@ describe('App planning form', () => {
             jsonResponse({ query: result.name, results: [result] }),
           )
         }
-        return Promise.resolve(jsonResponse(planFixture()))
+        planAttempts += 1
+        return planAttempts === 1
+          ? Promise.resolve(jsonResponse(planFixture()))
+          : secondPlan
       }),
     )
     renderApp()
@@ -1092,33 +1202,100 @@ describe('App planning form', () => {
       'Portland, OR',
       'Portland, OR, USA',
     )
+    const initialDeparture = (
+      container.querySelector('#departure-local') as HTMLInputElement
+    ).value
     const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
     act(() => {
       setControlValue(loadInput, '20000')
+      setControlValue(
+        container.querySelector('#checkpoint-interval') as HTMLSelectElement,
+        '50',
+      )
     })
     await submitForm()
     await waitForUi()
 
     let map = container.querySelector('[data-testid="trip-map"]') as HTMLElement
     expect(map.dataset.hasPlan).toBe('true')
+    expect(map.dataset.layoutKey).toBe('summary')
+    expect(container.querySelector('form')).toBeNull()
+    expect(container.textContent).toContain(
+      'Seattle, WA, USA → Portland, OR, USA',
+    )
+    expect(container.textContent).toContain('20,000 lb')
+    expect(container.textContent).toContain('Every 50 mi')
     expect(container.textContent).toContain('Compare routes')
-    expect(container.textContent).toContain('Route weather highs')
 
-    const changeOriginButton = Array.from(
-      container.querySelectorAll('button'),
-    ).find((button) => button.textContent?.includes('Change origin'))
-    expect(changeOriginButton).toBeTruthy()
+    const editButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Edit',
+    ) as HTMLButtonElement | undefined
+    expect(editButton).toBeTruthy()
     act(() => {
-      changeOriginButton!.click()
+      editButton!.click()
     })
     await waitForUi()
 
+    expect(container.querySelector('form')).toBeTruthy()
+    expect(container.textContent).toContain('Change origin')
+    expect(container.textContent).toContain('Change destination')
+    expect(
+      (container.querySelector('#departure-local') as HTMLInputElement).value,
+    ).toBe(initialDeparture)
+    expect(
+      (container.querySelector('#load-lbs') as HTMLInputElement).value,
+    ).toBe('20000')
+    expect(
+      (container.querySelector('#checkpoint-interval') as HTMLSelectElement)
+        .value,
+    ).toBe('50')
     map = container.querySelector('[data-testid="trip-map"]') as HTMLElement
-    expect(map.dataset.hasPlan).toBe('false')
-    expect(map.dataset.origin).toBe('')
-    expect(map.dataset.destination).toBe('Portland, OR, USA')
-    expect(container.textContent).not.toContain('Compare routes')
-    expect(container.textContent).not.toContain('Route weather highs')
-    expect(container.textContent).not.toContain('Direct')
+    expect(map.dataset.hasPlan).toBe('true')
+    expect(map.dataset.layoutKey).toBe('form')
+    expect(container.textContent).toContain('Compare routes')
+    expect(container.textContent).toContain('Route A — Direct')
+
+    act(() => {
+      setControlValue(
+        container.querySelector('#load-lbs') as HTMLInputElement,
+        '25000',
+      )
+      setControlValue(
+        container.querySelector('#checkpoint-interval') as HTMLSelectElement,
+        '25',
+      )
+    })
+    await waitForUi()
+    expect(container.textContent).toContain('Compare routes')
+    expect(container.textContent).toContain(
+      'Route A is recommended because it is the only complete route',
+    )
+    expect(planAttempts).toBe(1)
+
+    await submitForm()
+    expect(planAttempts).toBe(2)
+    expect(container.textContent).toContain('Planning your trip…')
+
+    const updatedPlan = planFixture()
+    updatedPlan.load_lbs = 25000
+    updatedPlan.checkpoint_interval_miles = 25
+    updatedPlan.generated_at = '2026-12-16T12:05:00+00:00'
+    updatedPlan.recommendation = {
+      ...updatedPlan.recommendation,
+      reason: 'Updated route recommendation.',
+    }
+    await act(async () => {
+      resolveSecondPlan(jsonResponse(updatedPlan))
+      await secondPlan
+    })
+    await waitForUi()
+
+    expect(container.querySelector('form')).toBeNull()
+    expect(container.textContent).toContain('25,000 lb')
+    expect(container.textContent).toContain('Every 25 mi')
+    expect(container.textContent).toContain('Updated route recommendation.')
+    expect(container.textContent).not.toContain(
+      'Route A is recommended because it is the only complete route',
+    )
   })
 })

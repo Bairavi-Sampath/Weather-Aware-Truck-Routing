@@ -31,6 +31,7 @@ interface TripMapProps {
   selectedRouteId: string | null
   selectedHour: number
   timeZone: string
+  layoutKey?: string | number
   onSelectRoute: (routeId: string) => void
 }
 
@@ -71,6 +72,15 @@ function appendPopupLine(
   return line
 }
 
+function popupWeatherValue(
+  value: number | null,
+  unit: string,
+  maximumFractionDigits = 2,
+): string {
+  if (value === null || !Number.isFinite(value)) return 'Unavailable'
+  return formatWeatherValue(value, unit, maximumFractionDigits)
+}
+
 function createCheckpointPopup(
   checkpoint: PlanCheckpoint,
   data: PlanResponse,
@@ -100,13 +110,18 @@ function createCheckpointPopup(
   )
   container.appendChild(etaLine)
 
-  appendPopupLine(
-    container,
-    'wr-popup-weather',
-    `Wind: ${formatWeatherValue(checkpoint.weather.wind_speed_mph, 'mph', 1)} · ` +
-      `Rain: ${formatWeatherValue(checkpoint.weather.rain_inches, 'in')} · ` +
-      `Snow: ${formatWeatherValue(checkpoint.weather.snowfall_inches, 'in')}`,
-  )
+  const weatherAvailable = checkpoint.weather_available
+  const windText = weatherAvailable
+    ? popupWeatherValue(checkpoint.weather.wind_speed_mph, 'mph', 1)
+    : 'Unavailable'
+  const rainText = weatherAvailable
+    ? popupWeatherValue(checkpoint.weather.rain_inches, 'in')
+    : 'Unavailable'
+  const snowText = weatherAvailable
+    ? popupWeatherValue(checkpoint.weather.snowfall_inches, 'in')
+    : 'Unavailable'
+  const weatherText = `Wind: ${windText} · Rain: ${rainText} · Snow: ${snowText}`
+  appendPopupLine(container, 'wr-popup-weather', weatherText)
 
   const displayedLevel = displayedCheckpointRisk(checkpoint)
   const level = riskLabel(displayedLevel)
@@ -138,6 +153,7 @@ export function TripMap({
   selectedRouteId,
   selectedHour,
   timeZone,
+  layoutKey,
   onSelectRoute,
 }: TripMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -237,11 +253,16 @@ export function TripMap({
       })
       resizeObserver.observe(container)
     }
+    const handleWindowResize = () => {
+      map.invalidateSize()
+    }
+    window.addEventListener('resize', handleWindowResize)
     const resizeTimer = window.setTimeout(() => map.invalidateSize(), 0)
 
     return () => {
       cancelled = true
       window.clearTimeout(resizeTimer)
+      window.removeEventListener('resize', handleWindowResize)
       resizeObserver?.disconnect()
       heatLayersRef.current = null
       routeLinesRef.current = []
@@ -259,28 +280,46 @@ export function TripMap({
     applyHeatData(heatData)
   }, [heatData, applyHeatData])
 
-  // Fit all route geometries, origin, and destination whenever a new plan is
-  // provided. Selection and slider changes do not refit the map.
+  // Invalidate the map after layout changes such as form collapse/expand and
+  // the mobile/desktop switch. ResizeObserver and window resize cover actual
+  // container changes; this covers same-size layout transitions as well.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const layoutTimer = window.setTimeout(() => map.invalidateSize(), 0)
+    return () => window.clearTimeout(layoutTimer)
+  }, [layoutKey])
+
+  // Fit the map to the selected route whenever a new plan is provided or the
+  // selected route changes. Slider changes do not refit the map.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !data) return
+    const selectedRoute =
+      data.routes.find((route) => route.route_id === selectedRouteId) ??
+      data.routes.find(
+        (route) => route.route_id === data.recommended_route_id,
+      ) ??
+      data.routes[0]
     const coordinates: L.LatLngTuple[] = []
-    for (const route of data.routes) {
-      for (const [latitude, longitude] of route.geometry.coordinates) {
+    if (selectedRoute) {
+      for (const [latitude, longitude] of selectedRoute.geometry.coordinates) {
         coordinates.push([latitude, longitude])
       }
     }
-    coordinates.push([data.origin.lat, data.origin.lon])
-    coordinates.push([data.destination.lat, data.destination.lon])
+    if (coordinates.length === 0) {
+      coordinates.push([data.origin.lat, data.origin.lon])
+      coordinates.push([data.destination.lat, data.destination.lon])
+    }
     if (coordinates.length === 0) return
     const bounds = L.latLngBounds(coordinates)
     if (!bounds.isValid()) return
     map.fitBounds(bounds, {
-      paddingTopLeft: [28, 28],
-      paddingBottomRight: [28, 120],
+      paddingTopLeft: [32, 32],
+      paddingBottomRight: [32, 44],
       maxZoom: 12,
     })
-  }, [data])
+  }, [data, selectedRouteId])
 
   // Create the base route polylines for the plan.
   useEffect(() => {
@@ -413,6 +452,8 @@ export function TripMap({
       marker.bindPopup(createCheckpointPopup(checkpoint, data, timeZone), {
         maxWidth: 330,
         className: 'weatherroute-popup',
+        autoPanPaddingTopLeft: [64, 12],
+        autoPanPaddingBottomRight: [12, 12],
       })
       if (checkpoint.is_start) {
         marker.bindTooltip(`Origin · ${level}`, {
@@ -515,7 +556,7 @@ export function TripMap({
       {heatError && (
         <p
           role="status"
-          className="absolute top-3 left-1/2 z-[650] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-lg border border-warning/40 bg-card/95 px-3 py-2 text-xs text-warning-text shadow-[var(--shadow-float)] backdrop-blur-md"
+          className="absolute top-3 left-1/2 z-[650] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-md border border-border bg-card px-3 py-2 text-xs text-warning-text"
         >
           {heatError}
         </p>

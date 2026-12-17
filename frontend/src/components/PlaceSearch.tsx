@@ -101,17 +101,17 @@ export function PlaceSearch({
 
   if (selected) {
     return (
-      <div>
+      <div className="min-w-0">
         <p className="text-xs font-medium text-foreground">{label}</p>
-        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-soft/60 px-3 py-2">
-          <p className="min-w-0 break-words text-sm font-medium text-foreground">
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-field px-3 py-2">
+          <p className="min-w-0 flex-1 break-words text-sm font-medium text-foreground">
             {selected.label}
           </p>
           <button
             type="button"
             onClick={handleChangePlace}
             disabled={disabled}
-            className="shrink-0 rounded-lg border border-border bg-field px-2.5 py-1 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Change {label.toLowerCase()}
           </button>
@@ -130,14 +130,14 @@ export function PlaceSearch({
     .join(' ') || undefined
 
   return (
-    <div>
+    <div className="min-w-0">
       <label
         htmlFor={inputId}
         className="block text-xs font-medium text-foreground"
       >
         {label}
       </label>
-      <div className="mt-1.5 flex gap-2">
+      <div className="mt-1.5 flex min-w-0 gap-2">
         <input
           id={inputId}
           type="text"
@@ -159,20 +159,24 @@ export function PlaceSearch({
           disabled={disabled}
           aria-invalid={Boolean(error || searchError)}
           aria-describedby={describedBy}
-          className="min-w-0 flex-1 rounded-xl border border-border bg-field px-3 py-2 text-base text-foreground placeholder:text-field-placeholder focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+          className="block min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-field px-3 py-2 text-base text-foreground placeholder:text-field-placeholder focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
         />
         <button
           type="button"
           onClick={runSearch}
           disabled={disabled || searching}
-          className="shrink-0 rounded-xl border border-border bg-soft px-3 py-2 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
         >
           {searching ? 'Searching…' : 'Search'}
         </button>
       </div>
 
       {(searchError || error) && (
-        <p id={errorId} role="alert" className="mt-1.5 text-xs leading-5 text-danger-text">
+        <p
+          id={errorId}
+          role="alert"
+          className="mt-1.5 break-words text-xs leading-5 text-danger-text"
+        >
           {searchError ?? error}
         </p>
       )}
@@ -180,7 +184,7 @@ export function PlaceSearch({
       {searched && !searching && !searchError && results.length === 0 && (
         <p
           role="status"
-          className="mt-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs leading-5 text-muted"
+          className="mt-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs leading-5 text-muted"
         >
           No matching places found. Try a city, address, or landmark.
         </p>
@@ -189,7 +193,7 @@ export function PlaceSearch({
       {results.length > 0 && (
         <ul
           aria-label={`${label} search results`}
-          className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-[var(--shadow-card)]"
+          className="mt-2 max-h-56 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-card p-1"
         >
           {results.map((result, index) => (
             <li key={`${result.id ?? 'place'}-${result.lat}-${result.lon}-${index}`}>
@@ -197,9 +201,9 @@ export function PlaceSearch({
                 type="button"
                 onClick={() => handleSelect(result)}
                 disabled={disabled}
-                className="w-full rounded-lg px-3 py-2 text-left text-sm text-foreground transition hover:bg-soft focus:bg-soft focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex min-h-11 w-full min-w-0 items-center rounded-md px-3 py-2 text-left text-sm text-foreground transition hover:bg-soft focus:bg-soft focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="block break-words font-medium">
+                <span className="block min-w-0 break-words font-medium">
                   {result.label}
                 </span>
               </button>

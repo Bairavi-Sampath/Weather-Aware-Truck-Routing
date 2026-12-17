@@ -22,7 +22,7 @@ export function ThemeSelector({ preference, onChange }: ThemeSelectorProps) {
     <div
       role="radiogroup"
       aria-label="Color theme"
-      className="inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-border bg-surface p-0.5 shadow-sm"
+      className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-surface p-0.5"
     >
       {THEME_OPTIONS.map(({ value, label, Icon }) => {
         const active = preference === value
@@ -43,13 +43,13 @@ export function ThemeSelector({ preference, onChange }: ThemeSelectorProps) {
             />
             <span
               aria-hidden="true"
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition peer-focus-visible:ring-2 peer-focus-visible:ring-primary/50 ${
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-md transition peer-focus-visible:ring-2 peer-focus-visible:ring-primary/50 ${
                 active
-                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  ? 'bg-primary text-primary-foreground'
                   : 'text-muted hover:bg-soft hover:text-foreground'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <Icon className="h-4 w-4" />
             </span>
           </label>
         )

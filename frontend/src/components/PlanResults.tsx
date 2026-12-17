@@ -13,7 +13,6 @@ import type {
   PlanResponse,
   PlanRoute,
   RiskLevel,
-  RouteMetrics,
 } from '../lib/api'
 import {
   displayedCheckpointRisk,
@@ -41,13 +40,7 @@ interface PlanResultsProps {
 }
 
 const badgeBase =
-  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold'
-
-const STATUS_COLORS = {
-  success: '#22c55e',
-  warning: '#eab308',
-  danger: '#ef4444',
-} as const
+  'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold'
 
 function cssVars(vars: Record<string, string>): CSSProperties {
   return vars as CSSProperties
@@ -71,21 +64,59 @@ function recommendationHeading(data: PlanResponse): string {
   return 'Recommendation'
 }
 
+function worstRiskForRoute(route: PlanRoute): RiskLevel | null {
+  if (!route.metrics.complete || route.metrics.average_risk === null) return null
+  for (const level of [...RISK_LEVELS].reverse()) {
+    if (routeRiskMiles(route.metrics, level) > 0) return level
+  }
+  return null
+}
+
+function weatherValueOrUnavailable(
+  value: number | null,
+  unit: string,
+  maximumFractionDigits = 2,
+): { text: string; unavailable: boolean } {
+  if (value === null || !Number.isFinite(value)) {
+    return { text: 'Unavailable', unavailable: true }
+  }
+  return {
+    text: formatWeatherValue(value, unit, maximumFractionDigits),
+    unavailable: false,
+  }
+}
+
+function RiskBadge({ level }: { level: RiskLevel | null }) {
+  const label = riskLabel(level)
+  const color = riskColor(level)
+  return (
+    <span
+      className={`${badgeBase} wr-risk-badge shrink-0`}
+      style={cssVars({ '--risk-color': color })}
+    >
+      <span
+        aria-hidden="true"
+        className="inline-block h-2 w-2 shrink-0 rounded-full"
+        style={{ backgroundColor: color }}
+      />
+      {label}
+    </span>
+  )
+}
+
 function RecommendationPanel({
   data,
-  timeZone,
 }: {
   data: PlanResponse
-  timeZone: string
 }) {
   const recommendation = data.recommendation
   const isRecommendedRoute = recommendation.action === 'recommend_route'
   const isDelay = recommendation.action === 'delay_departure'
   const statusColor = isRecommendedRoute
-    ? STATUS_COLORS.success
+    ? 'var(--primary)'
     : isDelay
-      ? STATUS_COLORS.warning
-      : STATUS_COLORS.danger
+      ? 'var(--warning)'
+      : 'var(--danger)'
   const badgeLabel = isRecommendedRoute
     ? 'Recommended route'
     : isDelay
@@ -98,23 +129,22 @@ function RecommendationPanel({
         (route) => route.route_id === recommendation.recommended_route_id,
       )
     : undefined
+  const worstRisk = recommendedRoute ? worstRiskForRoute(recommendedRoute) : null
 
   return (
     <section
       aria-labelledby="recommendation-heading"
-      className="wr-status-panel rounded-2xl border p-4 shadow-[var(--shadow-card)]"
+      className="wr-status-panel rounded-lg border p-4"
       style={cssVars({ '--status-color': statusColor })}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted">
           Recommendation
         </p>
-        <span
-          className={`wr-status-badge inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold`}
-        >
+        <span className="wr-status-badge inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold">
           <span
             aria-hidden="true"
-            className="h-2 w-2 rounded-full"
+            className="h-2 w-2 shrink-0 rounded-full"
             style={{ backgroundColor: statusColor }}
           />
           {badgeLabel}
@@ -122,37 +152,47 @@ function RecommendationPanel({
       </div>
       <h2
         id="recommendation-heading"
-        className="mt-2 break-words text-lg font-bold tracking-tight text-foreground sm:text-xl"
+        className="mt-2 break-words text-base font-semibold tracking-tight text-foreground sm:text-lg"
       >
         {recommendationHeading(data)}
       </h2>
-      <p className="mt-2 break-words text-xs leading-5 text-foreground/85 sm:text-sm">
+      <p className="mt-1.5 break-words text-sm leading-6 text-muted">
         {recommendation.reason}
       </p>
       {recommendedRoute && (
         <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 text-xs sm:grid-cols-3">
-          <div>
+          <div className="min-w-0">
             <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Travel time
+              Total duration
             </dt>
-            <dd className="mt-0.5 font-semibold text-foreground">
+            <dd className="mt-0.5 break-words font-semibold text-foreground">
               {formatDuration(recommendedRoute.duration_minutes)}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Distance
+              Total miles
             </dt>
-            <dd className="mt-0.5 font-semibold text-foreground">
+            <dd className="mt-0.5 break-words font-semibold text-foreground">
               {formatNumber(recommendedRoute.distance_miles, 1)} mi
             </dd>
           </div>
-          <div className="col-span-2 sm:col-span-1">
+          <div className="col-span-2 min-w-0 sm:col-span-1">
             <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Arrival
+              Worst risk
             </dt>
-            <dd className="mt-0.5 break-words font-semibold text-foreground">
-              {formatLocalDateTime(recommendedRoute.last_eta_utc, { timeZone })}
+            <dd className="mt-0.5 flex items-center gap-1.5 font-semibold text-foreground">
+              <span
+                aria-hidden="true"
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: riskColor(worstRisk) }}
+              />
+              <span
+                className="break-words"
+                style={worstRisk ? undefined : { color: riskColor(null) }}
+              >
+                {riskLabel(worstRisk)}
+              </span>
             </dd>
           </div>
         </dl>
@@ -161,25 +201,16 @@ function RecommendationPanel({
   )
 }
 
-function riskMilesForLevel(
-  metrics: RouteMetrics,
-  level: RiskLevel,
-): number {
-  return routeRiskMiles(metrics, level)
-}
-
 function RouteCard({
   route,
   index,
   data,
-  timeZone,
   selected,
   onSelect,
 }: {
   route: PlanRoute
   index: number
   data: PlanResponse
-  timeZone: string
   selected: boolean
   onSelect: (routeId: string) => void
 }) {
@@ -194,22 +225,56 @@ function RouteCard({
         : 'Incomplete — cannot be ranked'
   const lineColor = routeLineColor(index, isRecommended)
 
+  const hasRiskData =
+    metrics.complete &&
+    metrics.average_risk !== null &&
+    RISK_LEVELS.some((level) => routeRiskMiles(metrics, level) > 0)
+  const unavailableMiles = Math.max(
+    0,
+    metrics.owned_miles_total > 0
+      ? metrics.owned_miles_total
+      : route.distance_miles,
+  )
+  const barSegments = hasRiskData
+    ? RISK_LEVELS.map((level) => ({
+        key: level,
+        miles: Math.max(0, routeRiskMiles(metrics, level)),
+        color: riskColor(level),
+      })).filter((segment) => segment.miles > 0)
+    : [
+        {
+          key: 'Unavailable',
+          miles: unavailableMiles > 0 ? unavailableMiles : 1,
+          color: riskColor(null),
+        },
+      ]
+  const barTotal = barSegments.reduce(
+    (total, segment) => total + segment.miles,
+    0,
+  )
+  const barLabel = hasRiskData
+    ? `Risk miles: ${RISK_LEVELS.map(
+        (level) =>
+          `${level} ${formatNumber(routeRiskMiles(metrics, level), 0)} miles`,
+      ).join(', ')}`
+    : `Unavailable: ${formatNumber(unavailableMiles, 0)} miles`
+
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={() => onSelect(route.route_id)}
-      className={`block w-full min-w-0 rounded-2xl border bg-card p-3.5 text-left shadow-[var(--shadow-card)] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+      className={`block w-full min-w-0 rounded-lg border bg-card p-3.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
         selected
-          ? 'border-primary ring-2 ring-primary/25'
+          ? 'border-primary bg-soft/35'
           : isRecommended
-            ? 'border-success/50 hover:border-success/70'
-            : 'border-border hover:border-primary/50'
+            ? 'border-primary/45 hover:border-primary/75 hover:bg-soft/20'
+            : 'border-border hover:border-primary/50 hover:bg-soft/20'
       }`}
     >
-      <span className="flex flex-wrap items-start justify-between gap-2">
+      <span className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <span className="min-w-0">
-          <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-primary-text">
+          <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
             <span
               aria-hidden="true"
               className="inline-block h-1.5 w-4 shrink-0 rounded-full"
@@ -217,18 +282,18 @@ function RouteCard({
             />
             Route {route.route_id}
           </span>
-          <span className="mt-0.5 block break-words text-base font-bold text-foreground">
+          <span className="mt-0.5 block break-words text-sm font-semibold text-foreground">
             {route.label || 'Unnamed route'}
           </span>
         </span>
         <span className="flex shrink-0 flex-wrap gap-1">
           {isRecommended && (
-            <span className="inline-flex items-center rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success-text">
+            <span className="inline-flex items-center rounded-md border border-primary/35 bg-soft px-2 py-0.5 text-[11px] font-semibold text-primary-text">
               Recommended
             </span>
           )}
           {selected && (
-            <span className="inline-flex items-center rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary-text">
+            <span className="inline-flex items-center rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground">
               Selected on map
             </span>
           )}
@@ -237,66 +302,112 @@ function RouteCard({
 
       <span className="mt-3 grid grid-cols-3 gap-2 text-xs">
         <span className="block min-w-0">
-          <span className="block text-[10px] uppercase tracking-wider text-muted">
-            Time
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Duration
           </span>
-          <span className="mt-0.5 block font-medium text-foreground">
+          <span className="mt-0.5 block break-words font-medium text-foreground">
             {formatDuration(route.duration_minutes)}
           </span>
         </span>
         <span className="block min-w-0">
-          <span className="block text-[10px] uppercase tracking-wider text-muted">
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
             Miles
           </span>
-          <span className="mt-0.5 block font-medium text-foreground">
+          <span className="mt-0.5 block break-words font-medium text-foreground">
             {formatNumber(route.distance_miles, 1)} mi
           </span>
         </span>
         <span className="block min-w-0">
-          <span className="block text-[10px] uppercase tracking-wider text-muted">
-            ETA
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Average risk
           </span>
-          <span className="mt-0.5 block break-words font-medium leading-4 text-foreground">
-            {formatLocalDateTime(route.last_eta_utc, { timeZone })}
+          <span
+            className="mt-0.5 block break-words font-medium"
+            style={{ color: hasRiskData ? undefined : riskColor(null) }}
+          >
+            {hasRiskData && metrics.average_risk !== null
+              ? metrics.average_risk.toFixed(2)
+              : 'Unavailable'}
           </span>
         </span>
       </span>
 
-      {metrics.complete ? (
-        <span className="mt-3 block rounded-xl border border-border bg-surface p-2.5 text-xs leading-5 text-muted">
-          <span className="block">
-            Average risk:{' '}
-            <strong className="text-foreground">
-              {metrics.average_risk === null
-                ? 'Unavailable'
-                : metrics.average_risk.toFixed(2)}
-            </strong>
-          </span>
-          <span className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px]">
+      <span className="mt-3 block rounded-lg border border-border bg-surface p-2.5">
+        <span
+          role="img"
+          aria-label={barLabel}
+          className="flex h-2.5 w-full min-w-0 overflow-hidden rounded-full bg-border"
+        >
+          {barSegments.map((segment) => (
+            <span
+              key={segment.key}
+              aria-hidden="true"
+              className="block h-full"
+              style={{
+                width: `${(segment.miles / barTotal) * 100}%`,
+                backgroundColor: segment.color,
+              }}
+            />
+          ))}
+        </span>
+
+        {hasRiskData ? (
+          <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-4 text-muted">
             {RISK_LEVELS.map((level) => (
               <span
                 key={level}
-                className="inline-flex items-center gap-1 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <span
                   aria-hidden="true"
-                  className="inline-block h-2 w-2 rounded-full"
+                  className="inline-block h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: riskColor(level) }}
                 />
-                {level}:{' '}
-                <strong className="text-foreground">
-                  {formatNumber(riskMilesForLevel(metrics, level), 0)} mi
-                </strong>
+                <span>
+                  {level}:{' '}
+                  <strong className="font-semibold text-foreground">
+                    {formatNumber(routeRiskMiles(metrics, level), 0)} mi
+                  </strong>
+                </span>
               </span>
             ))}
           </span>
-        </span>
-      ) : (
-        <span className="mt-3 block rounded-xl border border-warning/30 bg-warning/10 p-2.5 text-xs leading-5 text-warning-text">
-          Incomplete route: weather data is unavailable at{' '}
-          {metrics.unavailable_checkpoint_count} of {metrics.checkpoint_count}{' '}
-          checkpoints. Average risk and risk-level miles are unavailable, and
-          this route cannot be recommended.
+        ) : (
+          <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-4">
+            <span
+              className="inline-flex items-center gap-1.5 whitespace-nowrap"
+              style={{ color: riskColor(null) }}
+            >
+              <span
+                aria-hidden="true"
+                className="inline-block h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: riskColor(null) }}
+              />
+              <span>
+                Unavailable:{' '}
+                <strong className="font-semibold">
+                  {formatNumber(unavailableMiles, 0)} mi
+                </strong>
+              </span>
+            </span>
+          </span>
+        )}
+      </span>
+
+      {!hasRiskData && (
+        <span className="mt-2 block rounded-lg border border-border bg-surface p-2.5 text-xs leading-5 text-muted">
+          <span
+            className="block font-semibold"
+            style={{ color: riskColor(null) }}
+          >
+            Unavailable
+          </span>
+          <span className="mt-0.5 block">
+            Incomplete route: weather data is unavailable at{' '}
+            {metrics.unavailable_checkpoint_count} of{' '}
+            {metrics.checkpoint_count} checkpoints. Average risk and risk-level
+            miles are unavailable, and this route cannot be recommended.
+          </span>
         </span>
       )}
 
@@ -317,56 +428,81 @@ function CheckpointRow({
   timeZone: string
 }) {
   const displayedLevel = displayedCheckpointRisk(checkpoint)
-  const level = riskLabel(displayedLevel)
   const placeLabel = checkpoint.is_start
     ? `Start — ${data.origin.label}`
     : checkpoint.is_destination
       ? `Destination — ${data.destination.label}`
       : `Checkpoint ${checkpoint.index}`
 
+  const weatherAvailable = checkpoint.weather_available
+  const wind = weatherAvailable
+    ? weatherValueOrUnavailable(checkpoint.weather.wind_speed_mph, 'mph', 1)
+    : { text: 'Unavailable', unavailable: true }
+  const rain = weatherAvailable
+    ? weatherValueOrUnavailable(checkpoint.weather.rain_inches, 'in')
+    : { text: 'Unavailable', unavailable: true }
+  const snow = weatherAvailable
+    ? weatherValueOrUnavailable(checkpoint.weather.snowfall_inches, 'in')
+    : { text: 'Unavailable', unavailable: true }
+
+  const valueColor = (unavailable: boolean) =>
+    unavailable ? { color: riskColor(null) } : undefined
+
   return (
-    <li className="min-w-0 rounded-xl border border-border bg-surface p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="break-words text-sm font-medium text-foreground">
-            {placeLabel}
-          </p>
-          <p className="mt-0.5 text-[11px] leading-4 text-muted">
-            {formatNumber(checkpoint.distance_miles, 1)} mi from start
-          </p>
-        </div>
-        <p className="text-xs font-medium text-foreground">
-          {formatLocalDateTime(checkpoint.eta_utc, { timeZone })}
+    <li className="min-w-0 p-3">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        <p className="min-w-0 break-words text-sm font-medium text-foreground">
+          {placeLabel}
         </p>
+        <RiskBadge level={displayedLevel} />
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
-        <span
-          className={`${badgeBase} wr-risk-badge`}
-          style={cssVars({ '--risk-color': riskColor(displayedLevel) })}
-        >
-          <span
-            aria-hidden="true"
-            className="inline-block h-2 w-2 rounded-full"
-            style={{
-              backgroundColor: riskColor(displayedLevel),
-            }}
-          />
-          {level}
-        </span>
-        <span>
-          Wind: {formatWeatherValue(checkpoint.weather.wind_speed_mph, 'mph', 1)}
-        </span>
-        <span>
-          Rain: {formatWeatherValue(checkpoint.weather.rain_inches, 'in')}
-        </span>
-        <span>
-          Snow: {formatWeatherValue(checkpoint.weather.snowfall_inches, 'in')}
-        </span>
-      </div>
+      <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-xs min-[420px]:grid-cols-3 xl:grid-cols-5">
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Arrival
+          </dt>
+          <dd className="mt-0.5 break-words text-foreground">
+            {formatLocalDateTime(checkpoint.eta_utc, { timeZone })}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Mile marker
+          </dt>
+          <dd className="mt-0.5 break-words text-foreground">
+            {formatNumber(checkpoint.distance_miles, 1)} mi
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Wind
+          </dt>
+          <dd className="mt-0.5 break-words" style={valueColor(wind.unavailable)}>
+            {wind.text}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Rain
+          </dt>
+          <dd className="mt-0.5 break-words" style={valueColor(rain.unavailable)}>
+            {rain.text}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Snow
+          </dt>
+          <dd className="mt-0.5 break-words" style={valueColor(snow.unavailable)}>
+            {snow.text}
+          </dd>
+        </div>
+      </dl>
 
-      <p className="mt-2 break-words text-xs leading-5 text-foreground/80">
-        {checkpoint.risk_reason || 'No risk summary was returned for this checkpoint.'}
+      <p className="mt-2 break-words text-xs leading-5 text-muted">
+        {checkpoint.risk_reason ||
+          'No risk summary was returned for this checkpoint.'}
       </p>
     </li>
   )
@@ -393,18 +529,21 @@ function WeatherExtremeCard({
     extreme.checkpointIndex !== null
 
   return (
-    <div className="rounded-xl border border-border bg-surface p-2.5">
+    <div className="min-w-0 rounded-lg border border-border bg-surface p-2.5">
       <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
         <Icon aria-hidden="true" className="h-3.5 w-3.5 text-primary-text" />
         {label}
       </p>
-      <p className="mt-1 text-sm font-bold text-foreground">
+      <p
+        className="mt-1 break-words text-sm font-semibold"
+        style={{ color: available ? undefined : riskColor(null) }}
+      >
         {available
           ? formatWeatherValue(extreme.value, unit, maximumFractionDigits)
           : 'Unavailable'}
       </p>
       {available ? (
-        <p className="mt-0.5 text-[11px] leading-4 text-muted">
+        <p className="mt-0.5 break-words text-[11px] leading-4 text-muted">
           Mile {formatNumber(extreme.distanceMiles ?? 0, 1)} ·{' '}
           {extreme.etaUtc
             ? formatLocalDateTime(extreme.etaUtc, { timeZone })
@@ -429,21 +568,18 @@ function SelectedRouteWeatherHighlights({
   const extremes = useMemo(() => routeWeatherExtremes(route), [route])
 
   return (
-    <section
-      aria-labelledby="weather-highlights-heading"
-      className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]"
-    >
-      <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary-text">
+    <section aria-labelledby="weather-highlights-heading" className="min-w-0">
+      <p className="text-xs font-semibold uppercase tracking-wider text-muted">
         Route weather highs
       </p>
-      <h2
+      <h3
         id="weather-highlights-heading"
-        className="mt-0.5 break-words text-sm font-bold text-foreground"
+        className="mt-0.5 break-words text-sm font-semibold text-foreground"
       >
         Route {route.route_id}
         {route.label ? ` — ${route.label}` : ''}
-      </h2>
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+      </h3>
+      <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
         <WeatherExtremeCard
           label="Highest wind"
           extreme={extremes.windSpeedMph}
@@ -488,29 +624,29 @@ function CollapsibleCheckpointTimeline({
   return (
     <section
       aria-labelledby="checkpoint-timeline-heading"
-      className="rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]"
+      className="rounded-lg border border-border bg-card"
     >
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((current) => !current)}
-        className="flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-left transition hover:bg-soft/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg p-4 text-left transition hover:bg-soft/35 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
       >
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary-text">
+        <span className="min-w-0">
+          <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
             Checkpoint timeline
-          </p>
-          <h2
+          </span>
+          <span
             id="checkpoint-timeline-heading"
-            className="mt-0.5 break-words text-sm font-bold text-foreground"
+            className="mt-0.5 block break-words text-sm font-semibold text-foreground"
           >
             {route
-              ? `Route ${route.route_id}${route.label ? ` — ${route.label}` : ''} (${route.checkpoints.length} stops)`
+              ? `Route ${route.route_id}${route.label ? ` — ${route.label}` : ''} (${route.checkpoints.length} checkpoints)`
               : 'Select a route to see its checkpoint timeline.'}
-          </h2>
-        </div>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-field px-2.5 py-1 text-xs font-semibold text-foreground">
+          </span>
+        </span>
+        <span className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border border-border bg-field px-2.5 text-xs font-semibold text-foreground">
           {open ? 'Hide' : 'Show'}
           {open ? (
             <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
@@ -521,18 +657,25 @@ function CollapsibleCheckpointTimeline({
       </button>
 
       {open && (
-        <div id={panelId} className="border-t border-border p-4 pt-3">
+        <div id={panelId} className="min-w-0 border-t border-border p-4">
           {!route ? (
             <p className="text-xs leading-5 text-muted">
               Select a route to see its checkpoint timeline.
             </p>
           ) : (
             <>
-              <p className="text-xs leading-5 text-muted">
+              <SelectedRouteWeatherHighlights
+                route={route}
+                timeZone={timeZone}
+              />
+              <p className="mt-4 text-xs leading-5 text-muted">
                 Times shown in your local timezone ({timeZone}). Select any
                 checkpoint marker on the map for details as well.
               </p>
-              <ol className="mt-3 space-y-2">
+              <ol
+                aria-label="Checkpoint timeline"
+                className="mt-2.5 divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface"
+              >
                 {route.checkpoints.map((checkpoint) => (
                   <CheckpointRow
                     key={checkpoint.index}
@@ -567,12 +710,12 @@ export function PlanResults({
 
   return (
     <div className="space-y-4">
-      <RecommendationPanel data={data} timeZone={timeZone} />
+      <RecommendationPanel data={data} />
 
       {warnings.length > 0 && (
         <section
           aria-labelledby="warnings-heading"
-          className="rounded-xl border border-warning/30 bg-warning/10 p-3.5"
+          className="rounded-lg border border-warning/30 bg-warning/10 p-3.5"
         >
           <h2
             id="warnings-heading"
@@ -592,26 +735,24 @@ export function PlanResults({
 
       <section aria-labelledby="routes-heading" className="space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary-text">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">
               Route options
             </p>
             <h2
               id="routes-heading"
-              className="mt-0.5 text-base font-bold text-foreground"
+              className="mt-0.5 text-base font-semibold text-foreground"
             >
               Compare routes
             </h2>
           </div>
-          <p className="text-[11px] text-muted">
-            Times in {timeZone}
-          </p>
+          <p className="text-[11px] text-muted">Times in {timeZone}</p>
         </div>
 
         {data.routes.length === 0 ? (
           <p
             role="status"
-            className="rounded-2xl border border-border bg-card p-4 text-xs leading-5 text-muted"
+            className="rounded-lg border border-border bg-card p-4 text-xs leading-5 text-muted"
           >
             No route options were returned for this trip.
           </p>
@@ -623,7 +764,6 @@ export function PlanResults({
                 route={route}
                 index={index}
                 data={data}
-                timeZone={timeZone}
                 selected={route.route_id === selectedRouteId}
                 onSelect={onSelectRoute}
               />
@@ -631,13 +771,6 @@ export function PlanResults({
           </div>
         )}
       </section>
-
-      {selectedRoute && (
-        <SelectedRouteWeatherHighlights
-          route={selectedRoute}
-          timeZone={timeZone}
-        />
-      )}
 
       <CollapsibleCheckpointTimeline
         route={selectedRoute}

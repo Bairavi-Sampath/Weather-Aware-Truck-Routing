@@ -460,6 +460,7 @@ describe('TripMap', () => {
       selectedRouteId: string | null
       selectedHour: number
       timeZone: string
+      layoutKey: string | number
       onSelectRoute: (routeId: string) => void
     }> = {},
   ) {
@@ -473,13 +474,14 @@ describe('TripMap', () => {
           selectedRouteId={props.selectedRouteId ?? 'A'}
           selectedHour={props.selectedHour ?? 0}
           timeZone={props.timeZone ?? 'America/Los_Angeles'}
+          layoutKey={props.layoutKey}
           onSelectRoute={props.onSelectRoute ?? vi.fn()}
         />,
       )
     })
   }
 
-  it('creates one map, fits all routes and endpoints, and highlights the recommended route', async () => {
+  it('creates one map, fits the selected route, and highlights its risk segments and markers', async () => {
     renderMap()
     await flushEffects()
 
@@ -500,12 +502,9 @@ describe('TripMap', () => {
       [47.6062, -122.3321],
       [46.5, -122.5],
       [45.5231, -122.6765],
-      [47.6062, -122.3321],
-      [46.8, -122.9],
-      [45.5231, -122.6765],
-      [47.6062, -122.3321],
-      [45.5231, -122.6765],
     ])
+    expect(state.fitBoundsCalls[0].options.maxZoom).toBe(12)
+    expect(state.fitBoundsCalls[0].options.paddingBottomRight).toEqual([32, 44])
 
     expect(state.polylines).toHaveLength(4)
     expect(state.polylines[0].options.color).toBe('#34d399')
@@ -625,7 +624,12 @@ describe('TripMap', () => {
 
     expect(state.maps).toHaveLength(1)
     expect(state.polylines.length).toBeGreaterThanOrEqual(4)
-    expect(state.fitBoundsCalls).toHaveLength(1)
+    expect(state.fitBoundsCalls).toHaveLength(2)
+    expect(state.fitBoundsCalls[1].bounds.coordinates).toEqual([
+      [47.6062, -122.3321],
+      [46.8, -122.9],
+      [45.5231, -122.6765],
+    ])
     expect(state.heatLayers).toHaveLength(5)
     expect(state.polylines[0].options.weight).toBe(5)
     expect(state.polylines[0].options.opacity).toBe(0.9)
@@ -675,11 +679,33 @@ describe('TripMap', () => {
     expect(destinationMarker.options.fillColor).toBe('#94a3b8')
     expect(destinationMarker.tooltip.text).toBe('Destination · Unavailable')
     const popupText = destinationMarker.popup.content.textContent as string
-    expect(popupText).toContain('Wind: Missing')
-    expect(popupText).toContain('Rain: Missing')
-    expect(popupText).toContain('Snow: Missing')
+    expect(popupText).toContain('Wind: Unavailable')
+    expect(popupText).toContain('Rain: Unavailable')
+    expect(popupText).toContain('Snow: Unavailable')
     expect(popupText).toContain('Risk level: Unavailable')
     expect(popupText).not.toContain('Risk level: Low')
+  })
+
+  it('invalidates map size on layout changes and window resize without rebuilding the map', async () => {
+    renderMap({ layoutKey: 'form' })
+    await flushEffects()
+
+    const state = fake.state
+    expect(state.maps).toHaveLength(1)
+    const map = state.maps[0]
+    const initialInvalidations = map.invalidateSizeCount
+
+    renderMap({ layoutKey: 'summary' })
+    await flushEffects()
+    expect(state.maps).toHaveLength(1)
+    expect(map.invalidateSizeCount).toBeGreaterThan(initialInvalidations)
+
+    const afterLayoutChange = map.invalidateSizeCount
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(state.maps).toHaveLength(1)
+    expect(map.invalidateSizeCount).toBeGreaterThan(afterLayoutChange)
   })
 
   it('renders a full-height empty map on initial load when data is null', async () => {
@@ -735,6 +761,9 @@ describe('TripMap', () => {
 
     expect(placeGroup.layers).toHaveLength(0)
     expect(state.fitBoundsCalls).toHaveLength(2)
+    expect(state.fitBoundsCalls[1].bounds.coordinates).toEqual(
+      fixture.routes[0].geometry.coordinates,
+    )
     expect(state.layerGroups[1].layers).toHaveLength(2)
     expect(state.layerGroups[2].layers).toHaveLength(2)
   })
