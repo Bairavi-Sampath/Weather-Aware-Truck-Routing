@@ -1,8 +1,11 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import {
+  AlertTriangle,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   CloudRain,
+  ListChecks,
   Snowflake,
   Wind,
   type LucideIcon,
@@ -40,7 +43,10 @@ interface PlanResultsProps {
 }
 
 const badgeBase =
-  'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold'
+  'inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-4'
+
+const microLabel =
+  'text-[9px] font-semibold uppercase tracking-[0.12em] text-muted'
 
 function cssVars(vars: Record<string, string>): CSSProperties {
   return vars as CSSProperties
@@ -96,7 +102,7 @@ function RiskBadge({ level }: { level: RiskLevel | null }) {
     >
       <span
         aria-hidden="true"
-        className="inline-block h-2 w-2 shrink-0 rounded-full"
+        className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
         style={{ backgroundColor: color }}
       />
       {label}
@@ -104,11 +110,7 @@ function RiskBadge({ level }: { level: RiskLevel | null }) {
   )
 }
 
-function RecommendationPanel({
-  data,
-}: {
-  data: PlanResponse
-}) {
+function RecommendationPanel({ data }: { data: PlanResponse }) {
   const recommendation = data.recommendation
   const isRecommendedRoute = recommendation.action === 'recommend_route'
   const isDelay = recommendation.action === 'delay_departure'
@@ -134,69 +136,67 @@ function RecommendationPanel({
   return (
     <section
       aria-labelledby="recommendation-heading"
-      className="wr-status-panel rounded-lg border p-4"
+      className="wr-status-panel overflow-hidden rounded-xl border shadow-[var(--shadow-card)]"
       style={cssVars({ '--status-color': statusColor })}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
           Recommendation
         </p>
-        <span className="wr-status-badge inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold">
+        <span className="wr-status-badge inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-4">
           <span
             aria-hidden="true"
-            className="h-2 w-2 shrink-0 rounded-full"
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
             style={{ backgroundColor: statusColor }}
           />
           {badgeLabel}
         </span>
       </div>
-      <h2
-        id="recommendation-heading"
-        className="mt-2 break-words text-base font-semibold tracking-tight text-foreground sm:text-lg"
-      >
-        {recommendationHeading(data)}
-      </h2>
-      <p className="mt-1.5 break-words text-sm leading-6 text-muted">
-        {recommendation.reason}
-      </p>
-      {recommendedRoute && (
-        <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 text-xs sm:grid-cols-3">
-          <div className="min-w-0">
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Total duration
-            </dt>
-            <dd className="mt-0.5 break-words font-semibold text-foreground">
-              {formatDuration(recommendedRoute.duration_minutes)}
-            </dd>
-          </div>
-          <div className="min-w-0">
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Total miles
-            </dt>
-            <dd className="mt-0.5 break-words font-semibold text-foreground">
-              {formatNumber(recommendedRoute.distance_miles, 1)} mi
-            </dd>
-          </div>
-          <div className="col-span-2 min-w-0 sm:col-span-1">
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Worst risk
-            </dt>
-            <dd className="mt-0.5 flex items-center gap-1.5 font-semibold text-foreground">
-              <span
-                aria-hidden="true"
-                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: riskColor(worstRisk) }}
-              />
-              <span
-                className="break-words"
-                style={worstRisk ? undefined : { color: riskColor(null) }}
-              >
-                {riskLabel(worstRisk)}
-              </span>
-            </dd>
-          </div>
-        </dl>
-      )}
+
+      <div className="p-4">
+        <h2
+          id="recommendation-heading"
+          className="break-words text-base font-semibold tracking-[-0.01em] text-foreground"
+        >
+          {recommendationHeading(data)}
+        </h2>
+        <p className="mt-1.5 break-words text-xs leading-5 text-muted">
+          {recommendation.reason}
+        </p>
+
+        {recommendedRoute && (
+          <dl className="mt-3 grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border bg-surface/70">
+            <div className="min-w-0 px-3 py-2.5">
+              <dt className={microLabel}>Total duration</dt>
+              <dd className="mt-1 break-words text-[13px] font-semibold leading-4 tabular-nums text-foreground">
+                {formatDuration(recommendedRoute.duration_minutes)}
+              </dd>
+            </div>
+            <div className="min-w-0 px-3 py-2.5">
+              <dt className={microLabel}>Total miles</dt>
+              <dd className="mt-1 break-words text-[13px] font-semibold leading-4 tabular-nums text-foreground">
+                {formatNumber(recommendedRoute.distance_miles, 1)} mi
+              </dd>
+            </div>
+            <div className="min-w-0 px-3 py-2.5">
+              <dt className={microLabel}>Worst risk</dt>
+              <dd className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold leading-4 text-foreground">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: riskColor(worstRisk) }}
+                />
+                <span
+                  className="break-words"
+                  style={worstRisk ? undefined : { color: riskColor(null) }}
+                >
+                  {riskLabel(worstRisk)}
+                </span>
+              </dd>
+            </div>
+          </dl>
+        )}
+      </div>
     </section>
   )
 }
@@ -264,65 +264,67 @@ function RouteCard({
       type="button"
       aria-pressed={selected}
       onClick={() => onSelect(route.route_id)}
-      className={`block w-full min-w-0 rounded-lg border bg-card p-3.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+      className={`group block w-full min-w-0 rounded-xl border bg-card p-3.5 text-left shadow-[var(--shadow-card)] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
         selected
-          ? 'border-primary bg-soft/35'
+          ? 'border-primary bg-soft/40 ring-1 ring-primary/15'
           : isRecommended
-            ? 'border-primary/45 hover:border-primary/75 hover:bg-soft/20'
-            : 'border-border hover:border-primary/50 hover:bg-soft/20'
+            ? 'border-primary/35 hover:border-primary/60 hover:bg-soft/20'
+            : 'border-border hover:border-primary/40 hover:bg-surface/60'
       }`}
     >
-      <span className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <span className="min-w-0">
-          <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-            <span
-              aria-hidden="true"
-              className="inline-block h-1.5 w-4 shrink-0 rounded-full"
-              style={{ backgroundColor: lineColor }}
-            />
-            Route {route.route_id}
-          </span>
-          <span className="mt-0.5 block break-words text-sm font-semibold text-foreground">
+      <span className="flex min-w-0 items-start gap-2.5">
+        <span
+          aria-hidden="true"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-xs font-bold"
+          style={{
+            borderColor: `color-mix(in srgb, ${lineColor} 40%, var(--border))`,
+            backgroundColor: `color-mix(in srgb, ${lineColor} 10%, var(--card))`,
+            color: lineColor,
+          }}
+        >
+          {route.route_id}
+        </span>
+
+        <span className="min-w-0 flex-1">
+          <span className="block break-words text-[13px] font-semibold leading-5 text-foreground">
             {route.label || 'Unnamed route'}
           </span>
+          <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-[0.12em] text-muted">
+            Route {route.route_id} · {rankLabel}
+          </span>
         </span>
-        <span className="flex shrink-0 flex-wrap gap-1">
+
+        <span className="flex shrink-0 flex-col items-end gap-1">
           {isRecommended && (
-            <span className="inline-flex items-center rounded-md border border-primary/35 bg-soft px-2 py-0.5 text-[11px] font-semibold text-primary-text">
+            <span className="inline-flex items-center rounded-md border border-primary/30 bg-soft px-1.5 py-0.5 text-[9px] font-semibold leading-4 text-primary-text">
               Recommended
             </span>
           )}
           {selected && (
-            <span className="inline-flex items-center rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground">
-              Selected on map
+            <span className="inline-flex items-center rounded-md border border-border bg-card px-1.5 py-0.5 text-[9px] font-semibold leading-4 text-muted">
+              On map
             </span>
           )}
         </span>
       </span>
 
-      <span className="mt-3 grid grid-cols-3 gap-2 text-xs">
-        <span className="block min-w-0">
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Duration
-          </span>
-          <span className="mt-0.5 block break-words font-medium text-foreground">
+      <span className="mt-3 grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border bg-surface/60">
+        <span className="block min-w-0 px-2.5 py-2">
+          <span className={microLabel}>Duration</span>
+          <span className="mt-1 block break-words text-[12px] font-semibold leading-4 tabular-nums text-foreground">
             {formatDuration(route.duration_minutes)}
           </span>
         </span>
-        <span className="block min-w-0">
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Miles
-          </span>
-          <span className="mt-0.5 block break-words font-medium text-foreground">
+        <span className="block min-w-0 px-2.5 py-2">
+          <span className={microLabel}>Miles</span>
+          <span className="mt-1 block break-words text-[12px] font-semibold leading-4 tabular-nums text-foreground">
             {formatNumber(route.distance_miles, 1)} mi
           </span>
         </span>
-        <span className="block min-w-0">
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Average risk
-          </span>
+        <span className="block min-w-0 px-2.5 py-2">
+          <span className={microLabel}>Average risk</span>
           <span
-            className="mt-0.5 block break-words font-medium"
+            className="mt-1 block break-words text-[12px] font-semibold leading-4 tabular-nums"
             style={{ color: hasRiskData ? undefined : riskColor(null) }}
           >
             {hasRiskData && metrics.average_risk !== null
@@ -332,11 +334,17 @@ function RouteCard({
         </span>
       </span>
 
-      <span className="mt-3 block rounded-lg border border-border bg-surface p-2.5">
+      <span className="mt-2.5 block">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className={microLabel}>Risk by mile</span>
+          <span className="text-[10px] tabular-nums text-muted">
+            {formatNumber(barTotal, 0)} mi
+          </span>
+        </span>
         <span
           role="img"
           aria-label={barLabel}
-          className="flex h-2.5 w-full min-w-0 overflow-hidden rounded-full bg-border"
+          className="mt-1.5 flex h-2 w-full min-w-0 overflow-hidden rounded-full bg-border"
         >
           {barSegments.map((segment) => (
             <span
@@ -352,7 +360,7 @@ function RouteCard({
         </span>
 
         {hasRiskData ? (
-          <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-4 text-muted">
+          <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] leading-4 text-muted">
             {RISK_LEVELS.map((level) => (
               <span
                 key={level}
@@ -360,12 +368,12 @@ function RouteCard({
               >
                 <span
                   aria-hidden="true"
-                  className="inline-block h-2 w-2 shrink-0 rounded-full"
+                  className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
                   style={{ backgroundColor: riskColor(level) }}
                 />
                 <span>
                   {level}:{' '}
-                  <strong className="font-semibold text-foreground">
+                  <strong className="font-semibold tabular-nums text-foreground">
                     {formatNumber(routeRiskMiles(metrics, level), 0)} mi
                   </strong>
                 </span>
@@ -373,19 +381,19 @@ function RouteCard({
             ))}
           </span>
         ) : (
-          <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-4">
+          <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] leading-4">
             <span
               className="inline-flex items-center gap-1.5 whitespace-nowrap"
               style={{ color: riskColor(null) }}
             >
               <span
                 aria-hidden="true"
-                className="inline-block h-2 w-2 shrink-0 rounded-full"
+                className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{ backgroundColor: riskColor(null) }}
               />
               <span>
                 Unavailable:{' '}
-                <strong className="font-semibold">
+                <strong className="font-semibold tabular-nums">
                   {formatNumber(unavailableMiles, 0)} mi
                 </strong>
               </span>
@@ -395,14 +403,19 @@ function RouteCard({
       </span>
 
       {!hasRiskData && (
-        <span className="mt-2 block rounded-lg border border-border bg-surface p-2.5 text-xs leading-5 text-muted">
+        <span className="mt-2 block rounded-lg border border-border bg-surface p-2.5">
           <span
-            className="block font-semibold"
+            className="flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.12em]"
             style={{ color: riskColor(null) }}
           >
+            <span
+              aria-hidden="true"
+              className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: riskColor(null) }}
+            />
             Unavailable
           </span>
-          <span className="mt-0.5 block">
+          <span className="mt-1 block text-[10px] leading-4 text-muted">
             Incomplete route: weather data is unavailable at{' '}
             {metrics.unavailable_checkpoint_count} of{' '}
             {metrics.checkpoint_count} checkpoints. Average risk and risk-level
@@ -411,8 +424,12 @@ function RouteCard({
         </span>
       )}
 
-      <span className="mt-2 block text-[11px] leading-4 text-muted">
-        {rankLabel} · Click to select on map
+      <span className="mt-2 flex items-center justify-between gap-2 text-[9px] font-medium text-muted">
+        <span className="tabular-nums">{rankLabel}</span>
+        <span className="inline-flex items-center gap-0.5 text-primary-text opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+          Select on map
+          <ChevronRight aria-hidden="true" className="h-3 w-3" />
+        </span>
       </span>
     </button>
   )
@@ -449,58 +466,69 @@ function CheckpointRow({
     unavailable ? { color: riskColor(null) } : undefined
 
   return (
-    <li className="min-w-0 p-3">
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <p className="min-w-0 break-words text-sm font-medium text-foreground">
-          {placeLabel}
-        </p>
+    <li className="min-w-0 px-3 py-3">
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2">
+          <span
+            aria-hidden="true"
+            className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full ring-2 ring-card"
+            style={{ backgroundColor: riskColor(displayedLevel) }}
+          />
+          <div className="min-w-0">
+            <p className="break-words text-[13px] font-semibold leading-5 text-foreground">
+              {placeLabel}
+            </p>
+            <p className="mt-0.5 text-[10px] leading-4 text-muted">
+              {formatNumber(checkpoint.distance_miles, 1)} mi from start
+            </p>
+          </div>
+        </div>
         <RiskBadge level={displayedLevel} />
       </div>
 
-      <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-xs min-[420px]:grid-cols-3 xl:grid-cols-5">
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 pl-4">
         <div className="min-w-0">
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Arrival
-          </dt>
-          <dd className="mt-0.5 break-words text-foreground">
+          <dt className={microLabel}>Arrival</dt>
+          <dd className="mt-0.5 break-words text-[11px] leading-4 text-foreground">
             {formatLocalDateTime(checkpoint.eta_utc, { timeZone })}
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Mile marker
-          </dt>
-          <dd className="mt-0.5 break-words text-foreground">
+          <dt className={microLabel}>Mile marker</dt>
+          <dd className="mt-0.5 break-words text-[11px] leading-4 tabular-nums text-foreground">
             {formatNumber(checkpoint.distance_miles, 1)} mi
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Wind
-          </dt>
-          <dd className="mt-0.5 break-words" style={valueColor(wind.unavailable)}>
+          <dt className={microLabel}>Wind</dt>
+          <dd
+            className="mt-0.5 break-words text-[11px] leading-4 tabular-nums"
+            style={valueColor(wind.unavailable)}
+          >
             {wind.text}
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Rain
-          </dt>
-          <dd className="mt-0.5 break-words" style={valueColor(rain.unavailable)}>
+          <dt className={microLabel}>Rain</dt>
+          <dd
+            className="mt-0.5 break-words text-[11px] leading-4 tabular-nums"
+            style={valueColor(rain.unavailable)}
+          >
             {rain.text}
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Snow
-          </dt>
-          <dd className="mt-0.5 break-words" style={valueColor(snow.unavailable)}>
+          <dt className={microLabel}>Snow</dt>
+          <dd
+            className="mt-0.5 break-words text-[11px] leading-4 tabular-nums"
+            style={valueColor(snow.unavailable)}
+          >
             {snow.text}
           </dd>
         </div>
       </dl>
 
-      <p className="mt-2 break-words text-xs leading-5 text-muted">
+      <p className="mt-2 break-words pl-4 text-[10px] leading-4 text-muted">
         {checkpoint.risk_reason ||
           'No risk summary was returned for this checkpoint.'}
       </p>
@@ -529,13 +557,15 @@ function WeatherExtremeCard({
     extreme.checkpointIndex !== null
 
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-surface p-2.5">
-      <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
-        <Icon aria-hidden="true" className="h-3.5 w-3.5 text-primary-text" />
+    <div className="min-w-0 rounded-lg border border-border bg-surface/70 p-2.5">
+      <p className="flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted">
+        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-card text-primary-text">
+          <Icon aria-hidden="true" className="h-3 w-3" />
+        </span>
         {label}
       </p>
       <p
-        className="mt-1 break-words text-sm font-semibold"
+        className="mt-1.5 break-words text-[13px] font-semibold leading-4 tabular-nums"
         style={{ color: available ? undefined : riskColor(null) }}
       >
         {available
@@ -543,14 +573,14 @@ function WeatherExtremeCard({
           : 'Unavailable'}
       </p>
       {available ? (
-        <p className="mt-0.5 break-words text-[11px] leading-4 text-muted">
+        <p className="mt-1 break-words text-[10px] leading-4 text-muted">
           Mile {formatNumber(extreme.distanceMiles ?? 0, 1)} ·{' '}
           {extreme.etaUtc
             ? formatLocalDateTime(extreme.etaUtc, { timeZone })
             : 'ETA unavailable'}
         </p>
       ) : (
-        <p className="mt-0.5 text-[11px] leading-4 text-muted">
+        <p className="mt-1 text-[10px] leading-4 text-muted">
           No weather reading available
         </p>
       )}
@@ -569,17 +599,17 @@ function SelectedRouteWeatherHighlights({
 
   return (
     <section aria-labelledby="weather-highlights-heading" className="min-w-0">
-      <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
         Route weather highs
       </p>
       <h3
         id="weather-highlights-heading"
-        className="mt-0.5 break-words text-sm font-semibold text-foreground"
+        className="mt-0.5 break-words text-[13px] font-semibold text-foreground"
       >
         Route {route.route_id}
         {route.label ? ` — ${route.label}` : ''}
       </h3>
-      <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
         <WeatherExtremeCard
           label="Highest wind"
           extreme={extremes.windSpeedMph}
@@ -624,42 +654,50 @@ function CollapsibleCheckpointTimeline({
   return (
     <section
       aria-labelledby="checkpoint-timeline-heading"
-      className="rounded-lg border border-border bg-card"
+      className="overflow-hidden rounded-xl border border-border bg-card shadow-[var(--shadow-card)]"
     >
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((current) => !current)}
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg p-4 text-left transition hover:bg-soft/35 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
       >
-        <span className="min-w-0">
-          <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-            Checkpoint timeline
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-soft text-primary-text">
+            <ListChecks aria-hidden="true" className="h-4 w-4" />
           </span>
-          <span
-            id="checkpoint-timeline-heading"
-            className="mt-0.5 block break-words text-sm font-semibold text-foreground"
-          >
-            {route
-              ? `Route ${route.route_id}${route.label ? ` — ${route.label}` : ''} (${route.checkpoints.length} checkpoints)`
-              : 'Select a route to see its checkpoint timeline.'}
+          <span className="min-w-0">
+            <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+              Checkpoint timeline
+            </span>
+            <span
+              id="checkpoint-timeline-heading"
+              className="mt-0.5 block break-words text-[13px] font-semibold leading-5 text-foreground"
+            >
+              {route
+                ? `Route ${route.route_id}${route.label ? ` — ${route.label}` : ''} (${route.checkpoints.length} checkpoints)`
+                : 'Select a route to see its checkpoint timeline.'}
+            </span>
           </span>
         </span>
-        <span className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border border-border bg-field px-2.5 text-xs font-semibold text-foreground">
+        <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-border bg-field px-2 text-[11px] font-semibold text-foreground">
           {open ? 'Hide' : 'Show'}
           {open ? (
-            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
           ) : (
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
           )}
         </span>
       </button>
 
       {open && (
-        <div id={panelId} className="min-w-0 border-t border-border p-4">
+        <div
+          id={panelId}
+          className="min-w-0 border-t border-border p-4 animate-fade-in"
+        >
           {!route ? (
-            <p className="text-xs leading-5 text-muted">
+            <p className="text-[11px] leading-5 text-muted">
               Select a route to see its checkpoint timeline.
             </p>
           ) : (
@@ -668,13 +706,13 @@ function CollapsibleCheckpointTimeline({
                 route={route}
                 timeZone={timeZone}
               />
-              <p className="mt-4 text-xs leading-5 text-muted">
+              <p className="mt-4 text-[10px] leading-4 text-muted">
                 Times shown in your local timezone ({timeZone}). Select any
                 checkpoint marker on the map for details as well.
               </p>
               <ol
                 aria-label="Checkpoint timeline"
-                className="mt-2.5 divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface"
+                className="mt-2 divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface/50"
               >
                 {route.checkpoints.map((checkpoint) => (
                   <CheckpointRow
@@ -709,50 +747,57 @@ export function PlanResults({
   )
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <RecommendationPanel data={data} />
 
       {warnings.length > 0 && (
         <section
           aria-labelledby="warnings-heading"
-          className="rounded-lg border border-warning/30 bg-warning/10 p-3.5"
+          className="rounded-xl border border-warning/30 bg-warning/[0.06] p-3.5"
         >
-          <h2
-            id="warnings-heading"
-            className="text-xs font-semibold uppercase tracking-wider text-warning-text"
-          >
-            Route notes
-          </h2>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-5 text-warning-text/90">
-            {warnings.map((warning, index) => (
-              <li key={`${index}-${warning}`} className="break-words">
-                {warning}
-              </li>
-            ))}
-          </ul>
+          <div className="flex items-start gap-2.5">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning-text">
+              <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0">
+              <h2
+                id="warnings-heading"
+                className="text-[10px] font-semibold uppercase tracking-[0.14em] text-warning-text"
+              >
+                Route notes
+              </h2>
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[10px] leading-4 text-warning-text/90">
+                {warnings.map((warning, index) => (
+                  <li key={`${index}-${warning}`} className="break-words">
+                    {warning}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </section>
       )}
 
       <section aria-labelledby="routes-heading" className="space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
               Route options
             </p>
             <h2
               id="routes-heading"
-              className="mt-0.5 text-base font-semibold text-foreground"
+              className="mt-0.5 text-sm font-semibold tracking-[-0.01em] text-foreground"
             >
               Compare routes
             </h2>
           </div>
-          <p className="text-[11px] text-muted">Times in {timeZone}</p>
+          <p className="text-[10px] text-muted">Times in {timeZone}</p>
         </div>
 
         {data.routes.length === 0 ? (
           <p
             role="status"
-            className="rounded-lg border border-border bg-card p-4 text-xs leading-5 text-muted"
+            className="rounded-xl border border-border bg-card p-4 text-[11px] leading-5 text-muted"
           >
             No route options were returned for this trip.
           </p>

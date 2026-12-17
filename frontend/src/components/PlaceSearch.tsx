@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { MapPin, Search } from 'lucide-react'
 
 import {
   ApiError,
@@ -47,7 +48,9 @@ export function PlaceSearch({
     if (!text) {
       setResults([])
       setSearched(false)
-      setSearchError(`Enter a city, address, or place name for ${label.toLowerCase()}.`)
+      setSearchError(
+        `Enter a city, address, or place name for ${label.toLowerCase()}.`,
+      )
       return
     }
 
@@ -102,22 +105,36 @@ export function PlaceSearch({
   if (selected) {
     return (
       <div className="min-w-0">
-        <p className="text-xs font-medium text-foreground">{label}</p>
-        <div className="mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-field px-3 py-2">
-          <p className="min-w-0 flex-1 break-words text-sm font-medium text-foreground">
+        <p className="flex items-center gap-1.5 text-[11px] font-medium leading-4 text-foreground">
+          <span
+            aria-hidden="true"
+            className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+          />
+          {label}
+        </p>
+        <div className="mt-1.5 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-field py-1.5 pl-3 pr-1.5">
+          <MapPin
+            aria-hidden="true"
+            className="h-3.5 w-3.5 shrink-0 text-muted"
+          />
+          <p className="min-w-0 flex-1 break-words py-1.5 text-[13px] font-medium leading-5 text-foreground">
             {selected.label}
           </p>
           <button
             type="button"
             onClick={handleChangePlace}
             disabled={disabled}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground transition hover:border-primary/40 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Change {label.toLowerCase()}
           </button>
         </div>
         {error && (
-          <p id={errorId} role="alert" className="mt-1.5 text-xs text-danger-text">
+          <p
+            id={errorId}
+            role="alert"
+            className="mt-1.5 text-[11px] leading-4 text-danger-text"
+          >
             {error}
           </p>
         )}
@@ -125,19 +142,23 @@ export function PlaceSearch({
     )
   }
 
-  const describedBy = [searchError || error ? errorId : null]
-    .filter(Boolean)
-    .join(' ') || undefined
+  const describedBy =
+    [searchError || error ? errorId : null].filter(Boolean).join(' ') ||
+    undefined
 
   return (
     <div className="min-w-0">
       <label
         htmlFor={inputId}
-        className="block text-xs font-medium text-foreground"
+        className="block text-[11px] font-medium leading-4 text-foreground"
       >
         {label}
       </label>
-      <div className="mt-1.5 flex min-w-0 gap-2">
+      <div className="relative mt-1.5 flex min-w-0 gap-2">
+        <MapPin
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+        />
         <input
           id={inputId}
           type="text"
@@ -159,15 +180,22 @@ export function PlaceSearch({
           disabled={disabled}
           aria-invalid={Boolean(error || searchError)}
           aria-describedby={describedBy}
-          className="block min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-field px-3 py-2 text-base text-foreground placeholder:text-field-placeholder focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+          className="block min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-field py-2 pl-9 pr-3 text-base text-foreground shadow-[0_1px_1px_rgb(11_21_38_/_0.02)] transition placeholder:text-field-placeholder focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-surface disabled:text-muted sm:text-[13px]"
         />
         <button
           type="button"
           onClick={runSearch}
           disabled={disabled || searching}
-          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground transition hover:border-primary/40 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 sm:text-xs"
         >
-          {searching ? 'Searching…' : 'Search'}
+          {searching ? (
+            'Searching…'
+          ) : (
+            <>
+              <Search aria-hidden="true" className="h-3.5 w-3.5" />
+              Search
+            </>
+          )}
         </button>
       </div>
 
@@ -175,7 +203,7 @@ export function PlaceSearch({
         <p
           id={errorId}
           role="alert"
-          className="mt-1.5 break-words text-xs leading-5 text-danger-text"
+          className="mt-1.5 break-words text-[11px] leading-4 text-danger-text"
         >
           {searchError ?? error}
         </p>
@@ -184,7 +212,7 @@ export function PlaceSearch({
       {searched && !searching && !searchError && results.length === 0 && (
         <p
           role="status"
-          className="mt-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs leading-5 text-muted"
+          className="mt-2 rounded-lg border border-border bg-surface px-3 py-2 text-[11px] leading-4 text-muted"
         >
           No matching places found. Try a city, address, or landmark.
         </p>
@@ -193,16 +221,22 @@ export function PlaceSearch({
       {results.length > 0 && (
         <ul
           aria-label={`${label} search results`}
-          className="mt-2 max-h-56 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-card p-1"
+          className="mt-2 max-h-56 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-[var(--shadow-float)]"
         >
           {results.map((result, index) => (
-            <li key={`${result.id ?? 'place'}-${result.lat}-${result.lon}-${index}`}>
+            <li
+              key={`${result.id ?? 'place'}-${result.lat}-${result.lon}-${index}`}
+            >
               <button
                 type="button"
                 onClick={() => handleSelect(result)}
                 disabled={disabled}
-                className="flex min-h-11 w-full min-w-0 items-center rounded-md px-3 py-2 text-left text-sm text-foreground transition hover:bg-soft focus:bg-soft focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition hover:bg-soft focus:bg-soft focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               >
+                <MapPin
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 shrink-0 text-muted"
+                />
                 <span className="block min-w-0 break-words font-medium">
                   {result.label}
                 </span>

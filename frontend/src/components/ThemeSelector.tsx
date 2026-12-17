@@ -12,9 +12,9 @@ const THEME_OPTIONS: {
   label: string
   Icon: LucideIcon
 }[] = [
-  { value: 'light', label: 'Morning Mist (Light)', Icon: Sun },
-  { value: 'dark', label: 'Monsoon Night (Dark)', Icon: Moon },
-  { value: 'system', label: 'System appearance', Icon: Monitor },
+  { value: 'light', label: 'Light theme', Icon: Sun },
+  { value: 'dark', label: 'Dark theme', Icon: Moon },
+  { value: 'system', label: 'System theme', Icon: Monitor },
 ]
 
 export function ThemeSelector({ preference, onChange }: ThemeSelectorProps) {
@@ -43,9 +43,9 @@ export function ThemeSelector({ preference, onChange }: ThemeSelectorProps) {
             />
             <span
               aria-hidden="true"
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-md transition peer-focus-visible:ring-2 peer-focus-visible:ring-primary/50 ${
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-md transition peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 ${
                 active
-                  ? 'bg-primary text-primary-foreground'
+                  ? 'bg-primary text-primary-foreground shadow-[0_1px_2px_rgb(11_21_38_/_0.16)]'
                   : 'text-muted hover:bg-soft hover:text-foreground'
               }`}
             >
