@@ -8,6 +8,7 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 
+import { CurrentWeatherCard } from '../components/CurrentWeatherCard'
 import { navigateToPage } from '../lib/hashRoute'
 import {
   RISK_COLORS,
@@ -97,6 +98,8 @@ export function HomePage() {
             </div>
           </div>
         </section>
+
+        <CurrentWeatherCard />
 
         <section aria-labelledby="home-examples-heading" className="mt-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

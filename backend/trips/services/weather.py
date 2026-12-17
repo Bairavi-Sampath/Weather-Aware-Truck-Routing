@@ -21,7 +21,7 @@ import math
 import re
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -34,6 +34,52 @@ logger = logging.getLogger(__name__)
 
 WEATHER_BASE_URL = "https://api.open-meteo.com/v1/forecast"
 HOURLY_VARIABLES = ("wind_speed_10m", "rain", "showers", "snowfall")
+CURRENT_VARIABLES = (
+    "temperature_2m",
+    "relative_humidity_2m",
+    "apparent_temperature",
+    "precipitation",
+    "rain",
+    "showers",
+    "snowfall",
+    "weather_code",
+    "cloud_cover",
+    "wind_speed_10m",
+    "wind_direction_10m",
+)
+# Open-Meteo WMO weather interpretation codes mapped to a readable condition
+# and a stable icon key used by the frontend.
+WMO_CONDITIONS: dict[int, tuple[str, str]] = {
+    0: ("Clear sky", "clear"),
+    1: ("Mainly clear", "mainly-clear"),
+    2: ("Partly cloudy", "partly-cloudy"),
+    3: ("Overcast", "overcast"),
+    45: ("Fog", "fog"),
+    48: ("Depositing rime fog", "fog"),
+    51: ("Light drizzle", "drizzle"),
+    53: ("Moderate drizzle", "drizzle"),
+    55: ("Dense drizzle", "drizzle"),
+    56: ("Light freezing drizzle", "freezing-drizzle"),
+    57: ("Dense freezing drizzle", "freezing-drizzle"),
+    61: ("Slight rain", "rain"),
+    63: ("Moderate rain", "rain"),
+    65: ("Heavy rain", "rain"),
+    66: ("Light freezing rain", "freezing-rain"),
+    67: ("Heavy freezing rain", "freezing-rain"),
+    71: ("Slight snow", "snow"),
+    73: ("Moderate snow", "snow"),
+    75: ("Heavy snow", "snow"),
+    77: ("Snow grains", "snow"),
+    80: ("Slight rain showers", "rain-showers"),
+    81: ("Moderate rain showers", "rain-showers"),
+    82: ("Violent rain showers", "rain-showers"),
+    85: ("Slight snow showers", "snow-showers"),
+    86: ("Heavy snow showers", "snow-showers"),
+    95: ("Thunderstorm", "thunderstorm"),
+    96: ("Thunderstorm with slight hail", "thunderstorm"),
+    99: ("Thunderstorm with heavy hail", "thunderstorm"),
+}
+WIND_DIRECTION_LABELS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 OPEN_METEO_MAX_FORECAST_DAYS = 16
 OPEN_METEO_MAX_FORECAST_HOURS = OPEN_METEO_MAX_FORECAST_DAYS * 24  # 384
@@ -135,6 +181,31 @@ class WeatherPoint:
 
 
 @dataclass(frozen=True)
+class CurrentWeather:
+    """Current conditions at one coordinate, in the requested units."""
+
+    latitude: float
+    longitude: float
+    observed_at: str
+    timezone: str
+    timezone_abbreviation: str
+    temperature: float | None
+    feels_like: float | None
+    humidity: float | None
+    precipitation: float | None
+    rain: float | None
+    showers: float | None
+    rainfall: float | None
+    snowfall: float | None
+    weather_code: int | None
+    cloud_cover: float | None
+    wind_speed: float | None
+    wind_direction: float | None
+    condition: str
+    icon: str
+
+
+@dataclass(frozen=True)
 class ForecastWindow:
     """Inclusive hourly range requested from Open-Meteo (all UTC)."""
 
@@ -190,6 +261,23 @@ def _combine_rain(rain: Any, showers: Any) -> float | None:
     if rain_value is None or showers_value is None:
         return None
     return rain_value + showers_value
+
+
+def describe_weather_code(code: int | None) -> tuple[str, str]:
+    """Return a readable condition and icon key for a WMO weather code."""
+
+    if code is None:
+        return "Unknown", "unknown"
+    return WMO_CONDITIONS.get(int(code), ("Unknown", "unknown"))
+
+
+def wind_direction_label(degrees: float | None) -> str | None:
+    """Return an 8-point compass label for a wind direction in degrees."""
+
+    if degrees is None or not math.isfinite(degrees):
+        return None
+    index = int(((degrees % 360) + 22.5) // 45) % len(WIND_DIRECTION_LABELS)
+    return WIND_DIRECTION_LABELS[index]
 
 
 def compute_forecast_window(
@@ -307,6 +395,19 @@ def _point_cache_key(
     return f"weatherroute:weather:v3:point:{digest}"
 
 
+def _current_cache_key(coordinate: tuple[float, float]) -> str:
+    payload = json.dumps(
+        {
+            "version": 1,
+            "coordinate": [float(coordinate[0]), float(coordinate[1])],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return f"weatherroute:weather:v1:current:{digest}"
+
+
 @dataclass(frozen=True)
 class _RateLimitInfo:
     limit_kind: str
@@ -351,6 +452,7 @@ class WeatherClient:
         coordinate_decimals: int | None = None,
         max_retry_wait_seconds: float | None = None,
         proxy_token: str | None = None,
+        current_cache_ttl_seconds: int | None = None,
     ) -> None:
         self._base_url = (base_url or WEATHER_BASE_URL).rstrip("/")
         self._timeout = timeout
@@ -367,6 +469,11 @@ class WeatherClient:
             cache_ttl_seconds
             if cache_ttl_seconds is not None
             else getattr(settings, "WEATHER_CACHE_TTL_SECONDS", 1800)
+        )
+        self._current_cache_ttl_seconds = (
+            current_cache_ttl_seconds
+            if current_cache_ttl_seconds is not None
+            else getattr(settings, "WEATHER_CURRENT_CACHE_TTL_SECONDS", 600)
         )
         self._max_coordinates_per_request = max(1, int(max_coordinates_per_request))
         self._coordinate_decimals = max(
@@ -477,6 +584,56 @@ class WeatherClient:
 
         return [cached_by_point[point] for point in rounded_points]
 
+    def fetch_current(self, latitude: float, longitude: float) -> CurrentWeather:
+        """Fetch current conditions for one coordinate.
+
+        Reuses the same base URL, proxy token, retry policy, and error mapping
+        as the route forecast requests. Results are cached briefly per rounded
+        coordinate so repeated refreshes do not hit the provider each time.
+        """
+
+        try:
+            lat = float(latitude)
+            lon = float(longitude)
+        except (TypeError, ValueError) as exc:
+            raise WeatherInputError(
+                "Latitude and longitude must be numeric."
+            ) from exc
+        if not math.isfinite(lat) or not math.isfinite(lon):
+            raise WeatherInputError("Latitude and longitude must be finite numbers.")
+        if not -90 <= lat <= 90:
+            raise WeatherInputError("Latitude must be between -90 and 90.")
+        if not -180 <= lon <= 180:
+            raise WeatherInputError("Longitude must be between -180 and 180.")
+
+        rounded = _round_coordinate(lat, lon, self._coordinate_decimals)
+        cache_key = _current_cache_key(rounded)
+        cached_entry = cache.get(cache_key)
+        if cached_entry is not None:
+            try:
+                return self._deserialize_current(cached_entry)
+            except WeatherInvalidResponse:
+                cache.delete(cache_key)
+
+        params: dict[str, Any] = {
+            "latitude": rounded[0],
+            "longitude": rounded[1],
+            "current": ",".join(CURRENT_VARIABLES),
+            "temperature_unit": "fahrenheit",
+            "wind_speed_unit": "mph",
+            "precipitation_unit": "inch",
+            "timezone": "auto",
+        }
+        payload = self._request("GET", kind="current", params=params)
+        entry = payload[0] if isinstance(payload, list) else payload
+        current = self._normalize_current(entry)
+        cache.set(
+            cache_key,
+            asdict(current),
+            timeout=self._current_cache_ttl_seconds,
+        )
+        return current
+
     def _default_forecast_hours(self) -> int:
         return int(getattr(settings, "WEATHER_DEFAULT_FORECAST_HOURS", 48))
 
@@ -568,6 +725,53 @@ class WeatherClient:
                 )
             )
         return WeatherPoint(latitude=latitude, longitude=longitude, hours=hours)
+
+    def _normalize_current(self, entry: Any) -> CurrentWeather:
+        if not isinstance(entry, Mapping):
+            raise WeatherInvalidResponse("Current weather entry is not an object.")
+
+        current = entry.get("current")
+        if not isinstance(current, Mapping):
+            raise WeatherInvalidResponse("Current weather data is missing.")
+
+        latitude = _optional_number(entry.get("latitude"))
+        longitude = _optional_number(entry.get("longitude"))
+        if latitude is None or longitude is None:
+            raise WeatherInvalidResponse(
+                "Current weather location is missing coordinates."
+            )
+
+        observed_at = current.get("time")
+        if not isinstance(observed_at, str) or not observed_at.strip():
+            raise WeatherInvalidResponse("Current weather time is missing.")
+
+        raw_code = _optional_number(current.get("weather_code"))
+        weather_code = int(raw_code) if raw_code is not None else None
+        condition, icon = describe_weather_code(weather_code)
+        rain = _optional_number(current.get("rain"))
+        showers = _optional_number(current.get("showers"))
+
+        return CurrentWeather(
+            latitude=latitude,
+            longitude=longitude,
+            observed_at=observed_at.strip(),
+            timezone=str(entry.get("timezone") or "GMT"),
+            timezone_abbreviation=str(entry.get("timezone_abbreviation") or ""),
+            temperature=_optional_number(current.get("temperature_2m")),
+            feels_like=_optional_number(current.get("apparent_temperature")),
+            humidity=_optional_number(current.get("relative_humidity_2m")),
+            precipitation=_optional_number(current.get("precipitation")),
+            rain=rain,
+            showers=showers,
+            rainfall=_combine_rain(rain, showers),
+            snowfall=_optional_number(current.get("snowfall")),
+            weather_code=weather_code,
+            cloud_cover=_optional_number(current.get("cloud_cover")),
+            wind_speed=_optional_number(current.get("wind_speed_10m")),
+            wind_direction=_optional_number(current.get("wind_direction_10m")),
+            condition=condition,
+            icon=icon,
+        )
 
     # ------------------------------------------------------------------- lookup
 
@@ -914,3 +1118,32 @@ class WeatherClient:
             for raw_hour in raw_hours
         ]
         return WeatherPoint(latitude=latitude, longitude=longitude, hours=hours)
+
+    @staticmethod
+    def _deserialize_current(entry: Any) -> CurrentWeather:
+        if not isinstance(entry, Mapping):
+            raise WeatherInvalidResponse(
+                "Cached current weather entry is not an object."
+            )
+        try:
+            return CurrentWeather(**dict(entry))
+        except (TypeError, ValueError) as exc:
+            raise WeatherInvalidResponse(
+                "Cached current weather entry is malformed."
+            ) from exc
+
+
+def weather_client_from_settings() -> WeatherClient:
+    """Build a weather client from the shared Django settings."""
+
+    return WeatherClient(
+        base_url=settings.WEATHER_BASE_URL,
+        timeout=settings.WEATHER_TIMEOUT_SECONDS,
+        max_attempts=settings.WEATHER_MAX_ATTEMPTS,
+        cache_ttl_seconds=settings.WEATHER_CACHE_TTL_SECONDS,
+        max_coordinates_per_request=settings.WEATHER_MAX_COORDINATES_PER_REQUEST,
+        coordinate_decimals=settings.WEATHER_COORDINATE_DECIMALS,
+        max_retry_wait_seconds=settings.WEATHER_MAX_RETRY_WAIT_SECONDS,
+        proxy_token=settings.WEATHER_PROXY_TOKEN,
+        current_cache_ttl_seconds=settings.WEATHER_CURRENT_CACHE_TTL_SECONDS,
+    )

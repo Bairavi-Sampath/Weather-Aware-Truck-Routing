@@ -30,6 +30,7 @@ from .weather import (
     WeatherClient,
     WeatherPoint,
     compute_forecast_window,
+    weather_client_from_settings,
 )
 
 CHECKPOINT_INTERVAL_MILES = (10, 25, 50)
@@ -555,16 +556,7 @@ def _weather_available(weather: Mapping[str, Any]) -> bool:
 
 
 def _new_weather_client() -> WeatherClient:
-    return WeatherClient(
-        base_url=settings.WEATHER_BASE_URL,
-        timeout=settings.WEATHER_TIMEOUT_SECONDS,
-        max_attempts=settings.WEATHER_MAX_ATTEMPTS,
-        cache_ttl_seconds=settings.WEATHER_CACHE_TTL_SECONDS,
-        max_coordinates_per_request=settings.WEATHER_MAX_COORDINATES_PER_REQUEST,
-        coordinate_decimals=settings.WEATHER_COORDINATE_DECIMALS,
-        max_retry_wait_seconds=settings.WEATHER_MAX_RETRY_WAIT_SECONDS,
-        proxy_token=settings.WEATHER_PROXY_TOKEN,
-    )
+    return weather_client_from_settings()
 
 
 def build_plan_samples(

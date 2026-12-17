@@ -122,6 +122,10 @@ WEATHER_MAX_RETRY_WAIT_SECONDS = float(
 WEATHER_REUSE_RADIUS_MILES = float(
     os.getenv("WEATHER_REUSE_RADIUS_MILES", "5")
 )
+# Current-location conditions refresh more often than route forecasts.
+WEATHER_CURRENT_CACHE_TTL_SECONDS = int(
+    os.getenv("WEATHER_CURRENT_CACHE_TTL_SECONDS", "600")
+)
 
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",

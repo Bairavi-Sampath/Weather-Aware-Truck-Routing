@@ -139,6 +139,7 @@ Environment files are git-ignored; only `.env.example` files are tracked. Never 
 | `WEATHER_TIMEOUT_SECONDS` | `15` | Per-request weather timeout. |
 | `WEATHER_MAX_ATTEMPTS` | `3` | Weather request attempt limit for retryable failures. |
 | `WEATHER_CACHE_TTL_SECONDS` | `1800` | Weather cache TTL in seconds. |
+| `WEATHER_CURRENT_CACHE_TTL_SECONDS` | `600` | Cache TTL in seconds for current-location weather responses. |
 | `WEATHER_MAX_COORDINATES_PER_REQUEST` | `50` | Coordinates batched per Open-Meteo request. |
 | `WEATHER_DEFAULT_FORECAST_HOURS` | `48` | Default forecast hours when no explicit window is given. |
 | `WEATHER_COORDINATE_DECIMALS` | `2` | Decimal places used for per-coordinate weather cache keys and requests. |
@@ -162,7 +163,7 @@ All endpoints are under `/api/`. JSON errors use:
 {"error": {"code": "error_code", "message": "Plain-language message."}}
 ```
 
-Some errors include a `Retry-After` response header. Trailing-slash aliases are registered for `/api/geocode`, `/api/directions`, `/api/routes`, and `/api/trips/plan`.
+Some errors include a `Retry-After` response header. Trailing-slash aliases are registered for `/api/geocode`, `/api/directions`, `/api/routes`, `/api/trips/plan`, and `/api/weather/current`.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -171,6 +172,7 @@ Some errors include a `Retry-After` response header. Trailing-slash aliases are 
 | `POST` | `/api/directions/` | Single HGV directions request with `{"origin":{"lat":...,"lon":...},"destination":{"lat":...,"lon":...},"load_lbs":20000}`. Returns `{"route": ...}`. |
 | `POST` | `/api/routes/` | Generates up to three validated routes for `{"origin":{"lat":...,"lon":...},"destination":{"lat":...,"lon":...},"load_lbs":20000}`. Returns `routes`, `warnings`, `ors_calls_used`, `max_ors_calls`, `cache_hit`, timestamps, and attempt details. |
 | `POST` | `/api/trips/plan/` | Full trip plan; request and response described below. Stateless and CSRF-exempt. |
+| `GET` | `/api/weather/current/?latitude=<lat>&longitude=<lon>` | Current weather conditions at one coordinate, reusing the configured weather base URL/proxy token. Returns `location`, `observed_at`, `fetched_at`, `timezone`, `timezone_abbreviation`, `units`, and `weather` (temperature, feels-like, humidity, precipitation/rain/showers/rainfall, snowfall, cloud cover, wind speed/direction/label, WMO code, condition, icon). Cached briefly per rounded coordinate. |
 
 ### `POST /api/trips/plan/`
 
