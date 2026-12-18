@@ -68,7 +68,7 @@ export function DashboardPage() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:min-h-0 lg:grid-cols-[400px_minmax(0,1fr)]">
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:min-h-0 lg:grid-cols-[480px_minmax(0,1fr)] xl:grid-cols-[540px_minmax(0,1fr)]">
         <section
           aria-label="Interactive route and weather risk map"
           className="order-1 flex w-full min-w-0 flex-col border-b border-border bg-map lg:order-2 lg:h-full lg:min-h-0 lg:border-b-0"
@@ -95,7 +95,7 @@ export function DashboardPage() {
         </section>
 
         <aside className="order-2 flex w-full min-w-0 flex-col bg-sidebar lg:order-1 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-border">
-          <div className="mx-auto w-full max-w-[460px] flex-1 space-y-3 p-4 sm:p-5">
+          <div className="mx-auto w-full max-w-[540px] flex-1 space-y-3 p-4 sm:p-5">
             <TripPlanForm />
 
             {planState.status === 'idle' && (
