@@ -563,7 +563,6 @@ describe('App planning form', () => {
     await waitForUi()
 
     const text = container.textContent ?? ''
-    const timeZone = getBrowserTimeZone()
     expect(
       container.querySelector('#recommendation-heading')?.textContent,
     ).toBe('Route A — Direct')
@@ -697,36 +696,55 @@ describe('App planning form', () => {
     expect(container.textContent).toContain(
       'Route B — Longer alternative',
     )
-    const timelineToggle = container.querySelector(
-      'button[aria-controls="checkpoint-timeline-panel"]',
-    ) as HTMLButtonElement | null
-    expect(timelineToggle).toBeTruthy()
-    expect(timelineToggle!.getAttribute('aria-expanded')).toBe('false')
-    expect(container.textContent).not.toContain(
+
+    const guidance = container.querySelector(
+      '[data-testid="driving-safety-instructions"]',
+    ) as HTMLElement | null
+    const weatherSummary = container.querySelector(
+      '[data-testid="route-weather-summary"]',
+    ) as HTMLElement | null
+    expect(guidance).toBeTruthy()
+    expect(weatherSummary).toBeTruthy()
+    expect(guidance!.dataset.routeId).toBe('B')
+    expect(weatherSummary!.dataset.routeId).toBe('B')
+
+    const guidanceRows = Array.from(
+      guidance!.querySelectorAll(
+        'ol[aria-label="Driving and safety instructions by checkpoint"] > li[data-checkpoint-index]',
+      ),
+    ) as HTMLElement[]
+    expect(guidanceRows).toHaveLength(2)
+    expect(guidanceRows[0].textContent).toContain('Start — Seattle, WA, USA')
+    expect(guidanceRows[0].textContent).toContain('Low risk')
+    expect(guidanceRows[0].textContent).toContain('Weather risk is Low.')
+    expect(guidanceRows[1].textContent).toContain(
+      'Destination — Portland, OR, USA',
+    )
+    expect(guidanceRows[1].textContent).toContain(
+      'Weather unavailable — proceed with caution',
+    )
+    expect(guidanceRows[1].textContent).not.toContain('Low risk')
+    expect(guidanceRows[1].dataset.riskLevel).toBe('Unavailable')
+    expect(guidance!.textContent).toContain('Weather information unavailable')
+    expect(guidance!.textContent).toContain(
+      'Weather information is unavailable at 1 of 2 checkpoints',
+    )
+    expect(guidance!.textContent).toContain(
       'Weather data is unavailable: wind speed missing.',
     )
+    expect(guidance!.textContent).toContain('proceed with caution')
 
-    act(() => {
-      timelineToggle!.click()
-    })
-    await waitForUi()
-
-    expect(timelineToggle!.getAttribute('aria-expanded')).toBe('true')
-    expect(container.textContent).toContain('Route weather highs')
-    expect(container.textContent).toContain(`(${timeZone})`)
-    expect(container.textContent).toContain('Unavailable')
-    expect(container.textContent).toContain(
-      'Weather data is unavailable: wind speed missing.',
+    expect(weatherSummary!.textContent).toContain('Temperature')
+    expect(weatherSummary!.textContent).toContain('Unavailable')
+    expect(weatherSummary!.textContent).toContain('Not provided by planning API')
+    expect(weatherSummary!.textContent).toContain(
+      'Weather data is unavailable for this checkpoint',
     )
-    const timelineRows = container.querySelectorAll(
-      'ol[aria-label="Checkpoint timeline"] > li',
-    )
-    const destinationRow = timelineRows[timelineRows.length - 1]
-    expect(destinationRow?.textContent).toContain('Unavailable')
-    expect(destinationRow?.textContent).not.toContain('Low')
     expect(
-      destinationRow?.querySelector('.wr-risk-badge')?.getAttribute('style'),
-    ).toContain('#94A3A8')
+      weatherSummary!.querySelector('.wr-risk-badge')?.textContent?.trim(),
+    ).toBe('Unavailable')
+    expect(weatherSummary!.textContent).not.toContain('0 mph')
+    expect(weatherSummary!.textContent).not.toContain('0 in/hr')
     expect(container.textContent).not.toContain('owns ')
     expect(fetchMock.mock.calls.length).toBe(callsBeforeSlider)
   })
@@ -1080,10 +1098,12 @@ describe('App planning form', () => {
     expect(text).toContain(
       'Corridor heatmap data is unavailable for this trip.',
     )
-    expect(text).toContain('Select a route to see its checkpoint timeline.')
+    expect(text).toContain(
+      'Select a route to see driving and safety instructions and the upcoming checkpoint weather summary.',
+    )
   })
 
-  it('shows selected route weather highs above the timeline with mile and ETA', async () => {
+  it('shows selected route safety guidance and upcoming checkpoint weather summary with unavailable temperature', async () => {
     const plan = planFixture()
     plan.routes[0].checkpoints = [
       {
@@ -1102,6 +1122,12 @@ describe('App planning form', () => {
           rain_inches: 0.5,
           snowfall_inches: 1.2,
         },
+        risk: riskResult('High'),
+        risk_level: 'High',
+        risk_reason: 'Wind 25 mph is High (25 to <35 mph).',
+        load_rule_applied: true,
+        load_rule_effect:
+          'Wind 25 mph with load 45,000 lb exceeds the 40,000 lb load limit for 35 to <45 mph winds, raising the risk from Moderate to Severe.',
       },
     ]
     vi.stubGlobal(
@@ -1135,40 +1161,60 @@ describe('App planning form', () => {
     await submitForm()
     await waitForUi()
 
-    const timelineToggle = container.querySelector(
-      'button[aria-controls="checkpoint-timeline-panel"]',
-    ) as HTMLButtonElement
-    expect(timelineToggle).toBeTruthy()
-    expect(container.textContent).not.toContain('Route weather highs')
-    act(() => {
-      timelineToggle.click()
-    })
-    await waitForUi()
+    const guidance = container.querySelector(
+      '[data-testid="driving-safety-instructions"]',
+    ) as HTMLElement
+    const summary = container.querySelector(
+      '[data-testid="route-weather-summary"]',
+    ) as HTMLElement
+    expect(guidance.dataset.routeId).toBe('A')
+    expect(summary.dataset.routeId).toBe('A')
 
     const text = container.textContent ?? ''
-    expect(text).toContain('Route weather highs')
-    expect(text).toContain('Highest wind')
-    expect(text).toContain('25 mph')
-    expect(text).toContain('Highest rain')
-    expect(text).toContain('0.5 in')
-    expect(text).toContain('Highest snow')
-    expect(text).toContain('1.2 in')
-    expect(text).toContain('Mile 40')
+    expect(text).toContain('Driving & safety instructions')
+    expect(text).toContain('This is not turn-by-turn navigation.')
+    expect(text).toContain('Seattle, WA, USA → Portland, OR, USA')
+    expect(guidance.textContent).toContain('Checkpoint 1 · 40 mi from start')
+    expect(guidance.textContent).toContain('High risk — use caution')
+    expect(guidance.textContent).toContain(
+      'Wind 25 mph is High (25 to <35 mph).',
+    )
+    expect(guidance.textContent).toContain(
+      'Wind 25 mph with load 45,000 lb exceeds the 40,000 lb load limit',
+    )
+    expect(guidance.textContent).toContain('Weather availability')
+    expect(guidance.textContent).toContain('Available')
+    expect(
+      Array.from(
+        guidance.querySelectorAll(
+          'ol[aria-label="Driving and safety instructions by checkpoint"] > li[data-checkpoint-index]',
+        ),
+      ),
+    ).toHaveLength(2)
+
     const expectedEta = formatLocalDateTime('2026-12-19T23:45:00+00:00', {
       timeZone: getBrowserTimeZone(),
     })
-    expect(text).toContain(expectedEta)
-
-    const highlights = container.querySelector('#weather-highlights-heading')
-    const checkpointList = container.querySelector(
-      'ol[aria-label="Checkpoint timeline"]',
-    )
-    expect(highlights).toBeTruthy()
-    expect(checkpointList).toBeTruthy()
+    expect(summary.textContent).toContain('Upcoming checkpoint weather')
+    expect(summary.textContent).toContain('Destination — Portland, OR, USA')
+    expect(summary.textContent).toContain('Checkpoint 1')
+    expect(summary.textContent).toContain('40 mi from start')
+    expect(summary.textContent).toContain(expectedEta)
+    expect(summary.textContent).toContain('25 mph')
+    expect(summary.textContent).toContain('0.5 in/hr')
+    expect(summary.textContent).toContain('1.2 in/hr')
+    expect(summary.textContent).toContain('Temperature')
+    expect(summary.textContent).toContain('Unavailable')
+    expect(summary.textContent).toContain('Not provided by planning API')
+    expect(summary.textContent).toContain('Weather availability')
+    expect(summary.textContent).toContain('Available')
+    expect(summary.textContent).toContain('Weather risk')
     expect(
-      highlights!.compareDocumentPosition(checkpointList!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+      summary.querySelector('.wr-risk-badge')?.textContent?.trim(),
+    ).toBe('High')
+    expect(summary.querySelector('[data-testid="weather-summary-warning"]')).toBeNull()
+    expect(container.textContent).toContain(`Times in ${getBrowserTimeZone()}`)
+    expect(container.querySelector('#weather-highlights-heading')).toBeNull()
   })
 
   it('collapses the form into a summary bar, keeps old results while editing, and replaces them on the next submit', async () => {

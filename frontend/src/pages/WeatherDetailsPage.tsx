@@ -32,7 +32,7 @@ import { useTripState } from '../state/TripContext'
 
 function planErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message
-  return 'The trip plan request did not complete. Return to the Trip Planner and try again.'
+  return 'The trip plan request did not complete. Return to the Dashboard and try again.'
 }
 
 function WeatherStatusCard({
@@ -80,7 +80,7 @@ function WeatherStatusCard({
         {description}
       </p>
       <a
-        href="#/planner"
+        href="#/"
         className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       >
         {actionLabel}
@@ -97,11 +97,11 @@ function EmptyWeatherDetails({ hasPlan }: { hasPlan: boolean }) {
       title={hasPlan ? 'No routes to inspect' : 'No trip plan to inspect yet'}
       description={
         hasPlan
-          ? 'The planner returned no route options for this trip. Return to the Trip Planner to adjust the trip or try another departure.'
+          ? 'The planner returned no route options for this trip. Return to the Dashboard to adjust the trip or try another departure.'
           : 'Plan a trip to see the selected route’s checkpoint ETAs, wind, rain, snow, risk, and highest reported values.'
       }
       Icon={CloudSun}
-      actionLabel={hasPlan ? 'Back to Trip Planner' : 'Go to Trip Planner'}
+      actionLabel={hasPlan ? 'Back to Dashboard' : 'Go to Dashboard'}
     />
   )
 }
@@ -132,10 +132,10 @@ export function WeatherDetailsPage() {
             <WeatherStatusCard
               headingId="weather-loading-heading"
               title="Planning your trip…"
-              description="Routes, checkpoint weather, and risk will appear here when planning finishes. The form stays on the Trip Planner while this runs."
+              description="Routes, checkpoint weather, and risk will appear here when planning finishes. The form stays on the Dashboard while this runs."
               Icon={LoaderCircle}
               iconClassName="motion-safe:animate-spin"
-              actionLabel="Back to Trip Planner"
+              actionLabel="Back to Dashboard"
               role="status"
               live="polite"
               busy
@@ -146,7 +146,7 @@ export function WeatherDetailsPage() {
               title="Trip planning did not finish"
               description={planErrorMessage(planState.error)}
               Icon={AlertTriangle}
-              actionLabel="Back to Trip Planner"
+              actionLabel="Back to Dashboard"
               role="alert"
             />
           ) : (

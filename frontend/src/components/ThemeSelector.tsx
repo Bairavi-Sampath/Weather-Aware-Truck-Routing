@@ -5,6 +5,7 @@ import type { ThemePreference } from '../lib/theme'
 interface ThemeSelectorProps {
   preference: ThemePreference
   onChange: (preference: ThemePreference) => void
+  name?: string
 }
 
 const THEME_OPTIONS: {
@@ -17,7 +18,11 @@ const THEME_OPTIONS: {
   { value: 'system', label: 'System theme', Icon: Monitor },
 ]
 
-export function ThemeSelector({ preference, onChange }: ThemeSelectorProps) {
+export function ThemeSelector({
+  preference,
+  onChange,
+  name = 'weatherroute-theme',
+}: ThemeSelectorProps) {
   return (
     <div
       role="radiogroup"
@@ -34,7 +39,7 @@ export function ThemeSelector({ preference, onChange }: ThemeSelectorProps) {
           >
             <input
               type="radio"
-              name="weatherroute-theme"
+              name={name}
               value={value}
               checked={active}
               onChange={() => onChange(value)}

@@ -101,6 +101,9 @@ export function TripStateProvider({ children }: { children: ReactNode }) {
     ? (planData.routes.find(
         (route) => route.route_id === selectedRouteId,
       ) ??
+      planData.routes.find(
+        (route) => route.route_id === planData.recommended_route_id,
+      ) ??
       planData.routes[0] ??
       null)
     : null

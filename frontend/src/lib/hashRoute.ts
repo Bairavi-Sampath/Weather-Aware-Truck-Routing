@@ -1,31 +1,26 @@
 import { useEffect, useState } from 'react'
 
-export type AppPage = 'home' | 'planner' | 'weather' | 'guide'
+export type AppPage = 'dashboard' | 'weather' | 'guide'
 
 export const PAGE_HASHES: Record<AppPage, string> = {
-  home: '#/',
-  planner: '#/planner',
+  dashboard: '#/',
   weather: '#/weather',
   guide: '#/guide',
 }
 
 export const NAV_ITEMS: readonly { page: AppPage; label: string; hash: string }[] =
   [
-    { page: 'home', label: 'Home', hash: PAGE_HASHES.home },
-    { page: 'planner', label: 'Trip Planner', hash: PAGE_HASHES.planner },
+    { page: 'dashboard', label: 'Dashboard', hash: PAGE_HASHES.dashboard },
     { page: 'weather', label: 'Weather Details', hash: PAGE_HASHES.weather },
     { page: 'guide', label: 'Routing Guide', hash: PAGE_HASHES.guide },
   ]
 
+function normalizeHash(hash: string): string {
+  return (hash || '').trim().toLowerCase().replace(/\/+$/, '')
+}
+
 export function pageFromHash(hash: string): AppPage {
-  const normalized = (hash || '').trim().toLowerCase().replace(/\/+$/, '')
-  if (
-    normalized === '#/planner' ||
-    normalized === '/planner' ||
-    normalized === 'planner'
-  ) {
-    return 'planner'
-  }
+  const normalized = normalizeHash(hash)
   if (
     normalized === '#/weather' ||
     normalized === '/weather' ||
@@ -40,7 +35,8 @@ export function pageFromHash(hash: string): AppPage {
   ) {
     return 'guide'
   }
-  return 'home'
+  // Root, legacy #/planner links, and unknown hashes all resolve to Dashboard.
+  return 'dashboard'
 }
 
 export function navigateToHash(hash: string): void {

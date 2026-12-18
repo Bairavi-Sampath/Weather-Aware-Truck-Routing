@@ -13,10 +13,7 @@ import type {
   RiskLevel,
   RiskResult,
 } from './lib/api'
-import {
-  formatLocalDateTime,
-  getBrowserTimeZone,
-} from './lib/planForm'
+import { formatLocalDateTime, getBrowserTimeZone } from './lib/planForm'
 
 vi.mock('./components/TripMap', async () => {
   const React = await import('react')
@@ -361,7 +358,7 @@ async function submitPlannerForm(container: HTMLElement) {
   await waitForUi()
 }
 
-describe('Four-page dashboard', () => {
+describe('Dashboard workspace', () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -389,7 +386,7 @@ describe('Four-page dashboard', () => {
     })
   }
 
-  it('routes between all four pages with accessible hash navigation and a home fallback', () => {
+  it('routes between Dashboard, Weather Details, and Routing Guide with accessible hash navigation and fallbacks', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     renderApp()
@@ -399,51 +396,57 @@ describe('Four-page dashboard', () => {
     const links = Array.from(nav!.querySelectorAll('a'))
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '#/',
-      '#/planner',
       '#/weather',
       '#/guide',
     ])
     expect(links.map((link) => link.textContent?.trim())).toEqual([
-      'Home',
-      'Trip Planner',
+      'Dashboard',
       'Weather Details',
       'Routing Guide',
     ])
     expect(links[0].getAttribute('aria-current')).toBe('page')
     expect(links[1].getAttribute('aria-current')).toBeNull()
+    expect(links[2].getAttribute('aria-current')).toBeNull()
     expect(
-      container.querySelector('#home-heading')?.textContent,
-    ).toBe('Truck Dispatch Overview')
-    expect(
-      container.querySelector('main a[href="#/guide"]')?.textContent,
-    ).toContain('Routing Guide')
-    const plannerCtas = Array.from(
-      container.querySelectorAll('main a[href="#/planner"]'),
+      container.querySelector('#dashboard-heading')?.textContent,
+    ).toBe('Dashboard')
+    expect(container.textContent).toContain('Truck Dispatch Overview')
+    expect(container.textContent).toContain(
+      'Plan safer journeys with weather-aware route risk insights.',
     )
-    expect(plannerCtas).toHaveLength(1)
-    expect(plannerCtas[0].textContent).toContain('Plan a trip')
+    expect(container.querySelector('main')?.getAttribute('aria-labelledby')).toBe(
+      'dashboard-heading',
+    )
+    expect(container.querySelectorAll('main')).toHaveLength(1)
+    expect(container.querySelectorAll('form')).toHaveLength(1)
+    expect(container.querySelector('form #departure-local')).toBeTruthy()
+    expect(container.querySelector('form #load-lbs')).toBeTruthy()
+    expect(container.querySelector('form #checkpoint-interval')).toBeTruthy()
+    expect(container.querySelector('#home-decision-heading')).toBeNull()
+    expect(container.querySelector('a[href="#/planner"]')).toBeNull()
+    const examplesGroup = container.querySelector(
+      '[role="group"][aria-labelledby="example-trips-heading"]',
+    )
+    expect(examplesGroup?.querySelectorAll('button')).toHaveLength(3)
     expect(container.querySelector('#features-heading')).toBeNull()
     expect(container.textContent).not.toContain(
       'Weather intelligence for safer journeys',
     )
     expect(container.querySelector('#risk-load-rules-heading')).toBeNull()
     expect(container.textContent).not.toContain('Risk & Load Rules')
-    const examplesSection = container
-      .querySelector('#home-examples-heading')
-      ?.closest('section')
-    expect(examplesSection?.querySelectorAll('button')).toHaveLength(3)
     expect(container.textContent).not.toContain('Current Location Weather')
-    expect(container.querySelector('#home-decision-heading')?.textContent).toBe(
-      'Current trip decision',
-    )
-    expect(container.textContent).toContain('No trip planned')
-    expect(container.textContent).not.toContain('No trip plan yet')
 
+    // Legacy planner URL is a Dashboard alias and keeps Dashboard active.
     goToHash('#/planner')
-    expect(container.querySelector('form')).toBeTruthy()
     expect(
-      container.querySelector('a[href="#/planner"]')?.getAttribute('aria-current'),
+      container.querySelector('#dashboard-heading')?.textContent,
+    ).toBe('Dashboard')
+    expect(container.querySelectorAll('form')).toHaveLength(1)
+    const plannerNav = container.querySelector('nav[aria-label="Primary"]')
+    expect(
+      plannerNav?.querySelector('a[href="#/"]')?.getAttribute('aria-current'),
     ).toBe('page')
+    expect(plannerNav?.querySelectorAll('a')).toHaveLength(3)
 
     goToHash('#/weather')
     expect(container.textContent).toContain('No trip plan to inspect yet')
@@ -461,23 +464,117 @@ describe('Four-page dashboard', () => {
 
     goToHash('#/unknown-page')
     expect(
-      container.querySelector('#home-heading')?.textContent,
-    ).toBe('Truck Dispatch Overview')
+      container.querySelector('#dashboard-heading')?.textContent,
+    ).toBe('Dashboard')
+    expect(container.querySelectorAll('form')).toHaveLength(1)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('fills the shared planner form from a home example without calling the API', () => {
+  it('opens and closes the mobile navigation drawer with accessible controls', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     renderApp()
 
+    const menuButton = container.querySelector(
+      'button[aria-label="Open navigation menu"]',
+    ) as HTMLButtonElement | null
+    expect(menuButton).toBeTruthy()
+    expect(menuButton!.getAttribute('aria-expanded')).toBe('false')
+    expect(menuButton!.getAttribute('aria-controls')).toBe('mobile-navigation')
+    expect(container.querySelector('#mobile-navigation')).toBeNull()
+
+    act(() => {
+      menuButton!.click()
+    })
+    const drawer = container.querySelector(
+      '#mobile-navigation',
+    ) as HTMLElement | null
+    expect(drawer).toBeTruthy()
+    expect(drawer!.getAttribute('role')).toBe('dialog')
+    expect(drawer!.getAttribute('aria-modal')).toBe('true')
+    expect(menuButton!.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      drawer!.querySelectorAll('nav[aria-label="Primary"] a'),
+    ).toHaveLength(3)
+    expect(
+      drawer!.querySelector('a[href="#/weather"]')?.textContent,
+    ).toContain('Weather Details')
+    expect(
+      drawer!.querySelectorAll('input[name="weatherroute-theme-mobile"]'),
+    ).toHaveLength(3)
+    expect(document.body.style.overflow).toBe('hidden')
+
+    const closeButton = drawer!.querySelector(
+      'button[aria-label="Close navigation menu"]',
+    ) as HTMLButtonElement
+    expect(document.activeElement).toBe(closeButton)
+
+    // Focus wraps from the first control back to the last one.
+    const focusable = Array.from(
+      drawer!.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled])',
+      ),
+    ).filter((element) => element.tabIndex !== -1)
+    const lastFocusable = focusable[focusable.length - 1]
+    act(() => {
+      closeButton.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Tab',
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+    })
+    expect(document.activeElement).toBe(lastFocusable)
+
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+    })
+    expect(container.querySelector('#mobile-navigation')).toBeNull()
+    expect(menuButton!.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(menuButton)
+    expect(document.body.style.overflow).toBe('')
+
+    act(() => {
+      menuButton!.click()
+    })
+    const weatherLink = container.querySelector(
+      '#mobile-navigation a[href="#/weather"]',
+    ) as HTMLAnchorElement
+    act(() => {
+      // Prevent jsdom's delayed native hash navigation; the app handler should close the drawer.
+      weatherLink.addEventListener('click', (event) => event.preventDefault(), {
+        once: true,
+      })
+      weatherLink.click()
+    })
+    expect(container.querySelector('#mobile-navigation')).toBeNull()
+    goToHash('#/weather')
+    expect(container.textContent).toContain('No trip plan to inspect yet')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('fills the shared Dashboard form from an example without calling the API', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    window.location.hash = '#/'
+    renderApp()
+
+    const form = container.querySelector('form')
+    expect(form).toBeTruthy()
     const example = findButtonByText(container, 'Dallas')
     act(() => {
       example.click()
     })
 
-    expect(window.location.hash).toBe('#/planner')
-    expect(container.querySelector('form')).toBeTruthy()
+    expect(window.location.hash).toBe('#/')
+    expect(container.querySelectorAll('form')).toHaveLength(1)
+    expect(container.querySelector('#dashboard-heading')?.textContent).toBe(
+      'Dashboard',
+    )
     expect(container.textContent).toContain('Dallas, TX, USA')
     expect(container.textContent).toContain('Kansas City, MO, USA')
     expect(container.textContent).toContain('Change origin')
@@ -534,7 +631,7 @@ describe('Four-page dashboard', () => {
     expect(map.dataset.selectedHour).toBe('1')
 
     goToHash('#/')
-    expect(container.querySelector('#home-heading')).toBeTruthy()
+    expect(container.querySelector('#dashboard-heading')).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     goToHash('#/weather')
@@ -585,7 +682,7 @@ describe('Four-page dashboard', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('shows an empty Weather Details state with a link back to the planner and no API calls', () => {
+  it('shows an empty Weather Details state with a link to the Dashboard and no API calls', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     window.location.hash = '#/weather'
@@ -596,74 +693,355 @@ describe('Four-page dashboard', () => {
     const link = container.querySelector(
       '#weather-empty-heading ~ p ~ a',
     ) as HTMLAnchorElement | null
-    expect(link?.getAttribute('href')).toBe('#/planner')
-    expect(link?.textContent).toContain('Go to Trip Planner')
+    expect(link?.getAttribute('href')).toBe('#/')
+    expect(link?.textContent).toContain('Go to Dashboard')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('shows the latest trip decision on Home from shared state without another request', async () => {
+  it('shows results on the Dashboard from shared state without another request', async () => {
     const fetchMock = planFetchMock()
     vi.stubGlobal('fetch', fetchMock)
-    window.location.hash = '#/planner'
+    window.location.hash = '#/'
+    renderApp()
+
+    expect(container.querySelector('#dashboard-heading')?.textContent).toBe(
+      'Dashboard',
+    )
+    act(() => {
+      findButtonByText(container, 'Dallas').click()
+    })
+    await submitPlannerForm(container)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('#recommendation-heading')?.textContent).toBe(
+      'Route A — Direct',
+    )
+    const map = container.querySelector('[data-testid="trip-map"]') as HTMLElement
+    expect(map.dataset.hasPlan).toBe('true')
+    expect(map.dataset.selectedRoute).toBe('A')
+    expect(container.textContent).toContain('Dallas, TX, USA → Kansas City, MO, USA')
+    expect(container.textContent).toContain('30,000 lb')
+    expect(container.textContent).toContain('Every 50 mi')
+
+    goToHash('#/weather')
+    expect(
+      container.querySelector('#selected-route-heading')?.textContent,
+    ).toBe('Route A — Direct')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    goToHash('#/')
+    expect(container.querySelector('#recommendation-heading')?.textContent).toBe(
+      'Route A — Direct',
+    )
+    expect(
+      (container.querySelector('[data-testid="trip-map"]') as HTMLElement).dataset
+        .selectedRoute,
+    ).toBe('A')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows all route recommendation cards and syncs A/B/C selection with the map without changing backend recommendation', async () => {
+    const plan = planFixture()
+    const routeA = plan.routes[0]
+    const routeB = plan.routes[1]
+    const routeC = {
+      ...routeA,
+      id: 'C',
+      route_id: 'C',
+      label: 'Right alternative',
+      distance_m: 80_467.2,
+      distance_miles: 50,
+      duration_seconds: 9_000,
+      duration_minutes: 150,
+      last_eta_utc: '2026-12-19T23:30:00+00:00',
+      checkpoint_count: 3,
+      owned_miles_total: 50,
+      complete: true,
+      metrics: {
+        complete: true,
+        checkpoint_count: 3,
+        unavailable_checkpoint_count: 0,
+        low_miles: 30,
+        moderate_miles: 10,
+        high_miles: 10,
+        severe_miles: 0,
+        no_travel_miles: 0,
+        average_risk: 0.6,
+        duration_seconds: 9_000,
+        duration_minutes: 150,
+        owned_miles_total: 50,
+      },
+      checkpoints: [
+        checkpoint(0, { owned_miles: 15 }),
+        checkpoint(1, {
+          distance_miles: 25,
+          elapsed_seconds: 4_500,
+          eta_utc: '2026-12-19T22:15:00+00:00',
+          owned_miles: 15,
+          is_destination: false,
+          weather: {
+            wind_speed_mph: 28,
+            rain_inches: 0.25,
+            snowfall_inches: 0.5,
+          },
+          risk: riskResult('Moderate'),
+          risk_level: 'Moderate',
+          risk_reason: 'Rain 0.25 in/hr is Moderate.',
+        }),
+        checkpoint(2, {
+          distance_miles: 50,
+          elapsed_seconds: 9_000,
+          eta_utc: '2026-12-19T23:30:00+00:00',
+          owned_miles: 20,
+          weather: {
+            wind_speed_mph: 36,
+            rain_inches: 0,
+            snowfall_inches: 0,
+          },
+          risk: riskResult('High'),
+          risk_level: 'High',
+          risk_reason: 'Wind 36 mph is High (35 to <45 mph).',
+        }),
+      ],
+    }
+    routeA.metrics = {
+      ...routeA.metrics,
+      low_miles: 15,
+      moderate_miles: 10,
+      high_miles: 5,
+      severe_miles: 5,
+      no_travel_miles: 5,
+      average_risk: 2.4,
+    }
+    plan.routes = [routeA, routeB, routeC]
+    plan.ranking = ['C', 'A']
+    plan.recommended_route_id = 'C'
+    plan.recommendation = {
+      recommended_route_id: 'C',
+      action: 'recommend_route',
+      reason: 'Route C is recommended because it has no No Travel miles.',
+      ranked_route_ids: ['C', 'A'],
+      incomplete_route_ids: ['B'],
+    }
+
+    const fetchMock = planFetchMock(plan)
+    vi.stubGlobal('fetch', fetchMock)
+    window.location.hash = '#/'
     renderApp()
 
     act(() => {
       findButtonByText(container, 'Dallas').click()
     })
     await submitPlannerForm(container)
-    goToHash('#/')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    const banner = container.querySelector(
-      'section[aria-labelledby="home-decision-heading"]',
-    )
-    expect(banner).toBeTruthy()
-    expect(banner?.getAttribute('aria-busy')).toBe('false')
-    expect(banner?.textContent).toContain('Dallas, TX, USA')
-    expect(banner?.textContent).toContain('Kansas City, MO, USA')
-    expect(banner?.textContent).toContain('Route A — Direct')
-    expect(banner?.textContent).toContain(
-      'Route A is recommended because it is the only complete route and has no No Travel miles.',
-    )
-    expect(banner?.textContent).toContain('Recommended route')
-    expect(banner?.querySelector('.wr-risk-badge')?.textContent?.trim()).toBe(
-      'Moderate',
-    )
+    const cardFor = (routeId: string) =>
+      container.querySelector(
+        `[data-testid="route-recommendation-card"][data-route-id="${routeId}"]`,
+      ) as HTMLButtonElement
+    const cardA = cardFor('A')
+    const cardB = cardFor('B')
+    const cardC = cardFor('C')
+    expect(cardA).toBeTruthy()
+    expect(cardB).toBeTruthy()
+    expect(cardC).toBeTruthy()
+    expect(cardA.dataset.selected).toBe('false')
+    expect(cardA.dataset.recommended).toBe('false')
+    expect(cardB.dataset.selected).toBe('false')
+    expect(cardB.dataset.recommended).toBe('false')
+    expect(cardC.dataset.selected).toBe('true')
+    expect(cardC.dataset.recommended).toBe('true')
+
     const timeZone = getBrowserTimeZone()
-    const dispatchMetrics = Array.from(
-      banner?.querySelectorAll('dl > div') ?? [],
-    ).map((metric) => ({
-      label: metric.querySelector('dt')?.textContent?.trim(),
-      value: metric.querySelector('dd')?.textContent?.trim(),
-    }))
-    expect(dispatchMetrics).toEqual([
-      { label: 'Duration', value: '2 h' },
-      { label: 'Distance', value: '40 mi' },
-      {
-        label: 'ETA',
-        value: formatLocalDateTime('2026-12-19T23:00:00+00:00', {
-          timeZone,
-        }),
-      },
-      { label: 'Load', value: '30,000 lb' },
-    ])
-    expect(banner?.textContent).toContain(
-      `Departure ${formatLocalDateTime('2026-12-19T21:00:00+00:00', {
-        timeZone,
-      })}`,
+    const expectedArrival = formatLocalDateTime(routeC.last_eta_utc, {
+      timeZone,
+    })
+    expect(cardA.textContent).toContain('Route A — Direct')
+    expect(cardA.textContent).toContain('Ranked #2')
+    expect(cardA.textContent).toContain('Distance')
+    expect(cardA.textContent).toContain('40 mi')
+    expect(cardA.textContent).toContain('Duration')
+    expect(cardA.textContent).toContain('2 h')
+    expect(cardA.textContent).toContain('Estimated arrival')
+    expect(cardA.textContent).toContain(
+      formatLocalDateTime(routeA.last_eta_utc, { timeZone }),
     )
-    expect(banner?.textContent).toContain('Checkpoints every 50 mi')
-    expect(banner?.textContent).toContain('2 route options')
+    expect(cardA.textContent).toContain('Average risk')
+    expect(cardA.textContent).toContain('2.40')
+    expect(cardA.textContent).toContain('Checkpoints')
+    expect(cardA.textContent).toContain('High: 5 mi')
+    expect(cardA.textContent).toContain('Severe: 5 mi')
+    expect(cardA.textContent).toContain('No Travel: 5 mi')
+    expect(cardA.textContent).not.toContain('Recommended')
+
+    expect(cardC.textContent).toContain('Route C — Right alternative')
+    expect(cardC.textContent).toContain('Ranked #1')
+    expect(cardC.textContent).toContain('Recommended')
+    expect(cardC.textContent).toContain('Selected')
+    expect(cardC.textContent).toContain('50 mi')
+    expect(cardC.textContent).toContain('2 h 30 min')
+    expect(cardC.textContent).toContain(expectedArrival)
+    expect(cardC.textContent).toContain('0.60')
+    expect(cardC.textContent).toContain('High: 10 mi')
+    expect(cardC.textContent).toContain('Severe: 0 mi')
+    expect(cardC.textContent).toContain('No Travel: 0 mi')
+    expect(cardC.textContent).not.toContain('Unavailable')
+
+    expect(cardB.textContent).toContain('Route B — Longer alternative')
+    expect(cardB.textContent).toContain('Incomplete — cannot be ranked')
+    expect(cardB.textContent).toContain('Unavailable: 45 mi')
+    expect(cardB.textContent).toContain(
+      'Incomplete route: weather data is unavailable at 2 of 2 checkpoints.',
+    )
+    expect(cardB.textContent).not.toContain('Low')
+    expect(cardB.textContent).not.toContain('Recommended')
+
+    const map = container.querySelector('[data-testid="trip-map"]') as HTMLElement
+    expect(map.dataset.selectedRoute).toBe('C')
+    expect(container.querySelector('#recommendation-heading')?.textContent).toBe(
+      'Route C — Right alternative',
+    )
+
+    const guidanceFor = (routeId: string) =>
+      container.querySelector(
+        `[data-testid="driving-safety-instructions"][data-route-id="${routeId}"]`,
+      ) as HTMLElement | null
+    const summaryFor = (routeId: string) =>
+      container.querySelector(
+        `[data-testid="route-weather-summary"][data-route-id="${routeId}"]`,
+      ) as HTMLElement | null
+
+    let guidance = guidanceFor('C')
+    let summary = summaryFor('C')
+    expect(guidance).toBeTruthy()
+    expect(summary).toBeTruthy()
     expect(
-      banner?.querySelector('a[href="#/planner"]')?.textContent,
-    ).toContain('Review trip')
+      guidance!.querySelectorAll(
+        'ol[aria-label="Driving and safety instructions by checkpoint"] > li[data-checkpoint-index]',
+      ),
+    ).toHaveLength(3)
+    expect(guidance!.textContent).toContain('Dallas, TX, USA → Kansas City, MO, USA')
+    expect(guidance!.textContent).toContain('Checkpoint 1 · 25 mi from start')
+    expect(guidance!.textContent).toContain('Moderate risk — monitor conditions')
+    expect(guidance!.textContent).toContain('Rain 0.25 in/hr is Moderate.')
+    expect(guidance!.textContent).toContain('High risk — use caution')
+    expect(guidance!.textContent).toContain(
+      'Wind 36 mph is High (35 to <45 mph).',
+    )
+    expect(guidance!.textContent).toContain('No load-rule increase applied')
+    expect(summary!.textContent).toContain('Upcoming checkpoint weather')
+    expect(summary!.textContent).toContain('Checkpoint 1')
+    expect(summary!.textContent).toContain('25 mi from start')
+    expect(summary!.textContent).toContain(
+      formatLocalDateTime('2026-12-19T22:15:00+00:00', { timeZone }),
+    )
+    expect(summary!.textContent).toContain('28 mph')
+    expect(summary!.textContent).toContain('0.25 in/hr')
+    expect(summary!.textContent).toContain('0.5 in/hr')
+    expect(summary!.textContent).toContain('Temperature')
+    expect(summary!.textContent).toContain('Unavailable')
+    expect(summary!.textContent).toContain('Not provided by planning API')
+    expect(summary!.textContent).toContain('Weather availability')
+    expect(summary!.textContent).toContain('Available')
     expect(
-      banner?.querySelector('a[href="#/weather"]')?.textContent,
-    ).toContain('Weather details')
-    expect(banner?.textContent).not.toContain('No trip planned')
+      summary!.querySelector('.wr-risk-badge')?.textContent?.trim(),
+    ).toBe('Moderate')
+
+    act(() => {
+      cardA.click()
+    })
+    await waitForUi()
+    expect(map.dataset.selectedRoute).toBe('A')
+    expect(cardA.dataset.selected).toBe('true')
+    expect(cardA.getAttribute('aria-pressed')).toBe('true')
+    expect(cardC.dataset.selected).toBe('false')
+    expect(cardC.dataset.recommended).toBe('true')
+    expect(cardC.textContent).toContain('Recommended')
+    expect(container.querySelector('#recommendation-heading')?.textContent).toBe(
+      'Route C — Right alternative',
+    )
+
+    guidance = guidanceFor('A')
+    summary = summaryFor('A')
+    expect(guidanceFor('C')).toBeNull()
+    expect(summaryFor('C')).toBeNull()
+    expect(guidance).toBeTruthy()
+    expect(summary).toBeTruthy()
+    expect(guidance!.textContent).toContain('Route A — Direct')
+    expect(guidance!.textContent).toContain('Moderate risk — monitor conditions')
+    expect(summary!.textContent).toContain('Destination — Kansas City, MO, USA')
+    expect(summary!.textContent).toContain('28 mph')
+    expect(summary!.textContent).toContain('0.25 in/hr')
+    expect(summary!.textContent).toContain('0.5 in/hr')
+    expect(summary!.textContent).toContain('Unavailable')
+
+    act(() => {
+      cardB.click()
+    })
+    await waitForUi()
+    expect(map.dataset.selectedRoute).toBe('B')
+    expect(cardB.dataset.selected).toBe('true')
+    expect(cardB.getAttribute('aria-pressed')).toBe('true')
+    expect(cardC.dataset.selected).toBe('false')
+    expect(cardC.dataset.recommended).toBe('true')
+    expect(cardC.textContent).toContain('Recommended')
+    expect(container.textContent).toContain('Route B — Longer alternative')
+
+    guidance = guidanceFor('B')
+    summary = summaryFor('B')
+    expect(guidanceFor('A')).toBeNull()
+    expect(summaryFor('A')).toBeNull()
+    expect(guidance).toBeTruthy()
+    expect(summary).toBeTruthy()
+    const unavailableRows = Array.from(
+      guidance!.querySelectorAll(
+        'ol[aria-label="Driving and safety instructions by checkpoint"] > li[data-checkpoint-index]',
+      ),
+    ) as HTMLElement[]
+    expect(unavailableRows).toHaveLength(2)
+    expect(
+      unavailableRows.every((row) => row.dataset.riskLevel === 'Unavailable'),
+    ).toBe(true)
+    expect(guidance!.textContent).toContain('Weather information unavailable')
+    expect(guidance!.textContent).toContain(
+      'Weather information is unavailable at 2 of 2 checkpoints',
+    )
+    expect(guidance!.textContent).toContain(
+      'Weather unavailable — proceed with caution',
+    )
+    expect(guidance!.textContent).not.toContain('Low risk')
+    expect(summary!.textContent).toContain('Temperature')
+    expect(summary!.textContent).toContain('Unavailable')
+    expect(summary!.textContent).toContain(
+      'Weather data is unavailable for this checkpoint',
+    )
+    expect(summary!.textContent).not.toContain('0 mph')
+    expect(summary!.textContent).not.toContain('0 in/hr')
+    expect(
+      summary!.querySelector('.wr-risk-badge')?.textContent?.trim(),
+    ).toBe('Unavailable')
+
+    act(() => {
+      cardC.click()
+    })
+    await waitForUi()
+    expect(map.dataset.selectedRoute).toBe('C')
+    expect(cardC.dataset.selected).toBe('true')
+    expect(cardC.dataset.recommended).toBe('true')
+    expect(guidanceFor('C')).toBeTruthy()
+    expect(summaryFor('C')).toBeTruthy()
+    expect(guidanceFor('B')).toBeNull()
+    expect(summaryFor('B')).toBeNull()
+    expect(summaryFor('C')!.textContent).toContain('28 mph')
+
+    goToHash('#/weather')
+    expect(
+      container.querySelector('#selected-route-heading')?.textContent,
+    ).toBe('Route C — Right alternative')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('shows loading on Home and Weather Details while the shared plan request is pending', async () => {
+  it('shows loading on the Dashboard and Weather Details while the shared plan request is pending', async () => {
     let resolvePlan!: (response: Response) => void
     const pendingPlan = new Promise<Response>((resolve) => {
       resolvePlan = resolve
@@ -674,7 +1052,7 @@ describe('Four-page dashboard', () => {
       return Promise.reject(new Error(`Unexpected request: ${url}`))
     })
     vi.stubGlobal('fetch', fetchMock)
-    window.location.hash = '#/planner'
+    window.location.hash = '#/'
     renderApp()
 
     act(() => {
@@ -683,15 +1061,18 @@ describe('Four-page dashboard', () => {
     await submitPlannerForm(container)
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    goToHash('#/')
-    const homeBanner = container.querySelector(
-      'section[aria-labelledby="home-decision-heading"]',
+    expect(container.querySelector('#dashboard-heading')?.textContent).toBe(
+      'Dashboard',
     )
-    expect(homeBanner?.getAttribute('aria-busy')).toBe('true')
-    expect(
-      homeBanner?.querySelector('[role="status"]')?.textContent,
-    ).toContain('Planning trip…')
-    expect(homeBanner?.textContent).not.toContain('No trip planned')
+    const dashboardLoading = container.querySelector(
+      'section[role="status"][aria-busy="true"]',
+    )
+    expect(dashboardLoading).toBeTruthy()
+    expect(dashboardLoading?.textContent).toContain('Planning your trip…')
+    expect(dashboardLoading?.textContent).toContain(
+      'The form is locked while planning.',
+    )
+    expect(container.textContent).not.toContain('Start planning')
 
     goToHash('#/weather')
     const weatherLoadingHeading = container.querySelector(
@@ -716,16 +1097,20 @@ describe('Four-page dashboard', () => {
     ).toBe('Route A — Direct')
 
     goToHash('#/')
-    const settledBanner = container.querySelector(
-      'section[aria-labelledby="home-decision-heading"]',
+    expect(
+      container.querySelector('section[role="status"][aria-busy="true"]'),
+    ).toBeNull()
+    expect(container.querySelector('#recommendation-heading')?.textContent).toBe(
+      'Route A — Direct',
     )
-    expect(settledBanner?.getAttribute('aria-busy')).toBe('false')
-    expect(settledBanner?.textContent).toContain('Route A — Direct')
-    expect(settledBanner?.textContent).not.toContain('Planning trip…')
+    expect(
+      (container.querySelector('[data-testid="trip-map"]') as HTMLElement).dataset
+        .hasPlan,
+    ).toBe('true')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('shows a shared planning error on Home and Weather Details', async () => {
+  it('shows a shared planning error on the Dashboard and Weather Details', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/trips/plan/')) {
@@ -744,7 +1129,7 @@ describe('Four-page dashboard', () => {
       return Promise.reject(new Error(`Unexpected request: ${url}`))
     })
     vi.stubGlobal('fetch', fetchMock)
-    window.location.hash = '#/planner'
+    window.location.hash = '#/'
     renderApp()
 
     act(() => {
@@ -752,15 +1137,18 @@ describe('Four-page dashboard', () => {
     })
     await submitPlannerForm(container)
 
-    goToHash('#/')
-    const homeBanner = container.querySelector(
-      'section[aria-labelledby="home-decision-heading"]',
+    expect(container.querySelector('#dashboard-heading')?.textContent).toBe(
+      'Dashboard',
     )
-    expect(homeBanner?.querySelector('[role="alert"]')?.textContent).toContain(
-      'Planning service is busy.',
+    expect(container.textContent).toContain('Could not plan the trip')
+    const dashboardError = container.querySelector('section[role="alert"]')
+    expect(dashboardError?.textContent).toContain('Planning service is busy.')
+    expect(dashboardError?.textContent).toContain('Retry')
+    expect(dashboardError?.querySelector('button')?.textContent).toContain(
+      'Retry',
     )
-    expect(homeBanner?.textContent).toContain('Review and retry')
-    expect(homeBanner?.textContent).not.toContain('No trip planned')
+    expect(container.querySelector('form')).toBeTruthy()
+    expect(container.textContent).not.toContain('Start planning')
 
     goToHash('#/weather')
     const weatherErrorHeading = container.querySelector(
@@ -771,8 +1159,8 @@ describe('Four-page dashboard', () => {
     expect(weatherErrorCard?.getAttribute('role')).toBe('alert')
     expect(weatherErrorCard?.textContent).toContain('Planning service is busy.')
     expect(
-      weatherErrorCard?.querySelector('a[href="#/planner"]')?.textContent,
-    ).toContain('Back to Trip Planner')
+      weatherErrorCard?.querySelector('a[href="#/"]')?.textContent,
+    ).toContain('Back to Dashboard')
     expect(container.textContent).not.toContain('No trip plan to inspect yet')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
@@ -1022,7 +1410,7 @@ describe('Four-page dashboard', () => {
     goToHash('#/weather')
 
     expect(container.textContent).toContain('No routes to inspect')
-    expect(container.textContent).toContain('Back to Trip Planner')
+    expect(container.textContent).toContain('Back to Dashboard')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 

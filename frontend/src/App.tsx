@@ -1,9 +1,8 @@
-import { AppHeader } from './components/AppHeader'
+import { AppSidebar } from './components/AppSidebar'
 import { useHashRoute } from './lib/hashRoute'
 import { useTheme } from './lib/theme'
-import { HomePage } from './pages/HomePage'
+import { DashboardPage } from './pages/DashboardPage'
 import { RoutingGuidePage } from './pages/RoutingGuidePage'
-import { TripPlannerPage } from './pages/TripPlannerPage'
 import { WeatherDetailsPage } from './pages/WeatherDetailsPage'
 import { TripStateProvider } from './state/TripContext'
 
@@ -13,15 +12,14 @@ function AppShell() {
     useTheme()
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground lg:h-screen lg:overflow-hidden">
-      <AppHeader
+    <div className="flex min-h-screen flex-col bg-background text-foreground lg:h-screen lg:flex-row lg:overflow-hidden">
+      <AppSidebar
         page={page}
         themePreference={themePreference}
         onThemeChange={setThemePreference}
       />
-      <div className="flex min-h-0 flex-1 flex-col">
-        {page === 'home' && <HomePage />}
-        {page === 'planner' && <TripPlannerPage />}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {page === 'dashboard' && <DashboardPage />}
         {page === 'weather' && <WeatherDetailsPage />}
         {page === 'guide' && <RoutingGuidePage />}
       </div>
