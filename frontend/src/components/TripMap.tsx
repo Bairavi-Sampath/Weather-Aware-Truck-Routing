@@ -11,6 +11,7 @@ import {
   ensureHeatPlugin,
   type HeatLayerLike,
 } from '../lib/leafletHeat'
+import type { LivePosition } from '../lib/liveTracking'
 import {
   displayedCheckpointRisk,
   formatWeatherValue,
@@ -32,6 +33,8 @@ interface TripMapProps {
   selectedHour: number
   timeZone: string
   layoutKey?: string | number
+  livePosition?: LivePosition | null
+  followLivePosition?: boolean
   onSelectRoute: (routeId: string) => void
 }
 
@@ -154,6 +157,8 @@ export function TripMap({
   selectedHour,
   timeZone,
   layoutKey,
+  livePosition = null,
+  followLivePosition = true,
   onSelectRoute,
 }: TripMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -162,6 +167,7 @@ export function TripMap({
   const routeSegmentGroupRef = useRef<L.LayerGroup | null>(null)
   const checkpointGroupRef = useRef<L.LayerGroup | null>(null)
   const placeGroupRef = useRef<L.LayerGroup | null>(null)
+  const liveGroupRef = useRef<L.LayerGroup | null>(null)
   const routeLinesRef = useRef<RouteLineEntry[]>([])
   const heatLayersRef = useRef<Partial<Record<RiskLevel, HeatLayerLike>> | null>(
     null,
@@ -220,6 +226,7 @@ export function TripMap({
     checkpointGroupRef.current = L.layerGroup().addTo(map)
     routeSegmentGroupRef.current = L.layerGroup().addTo(map)
     placeGroupRef.current = L.layerGroup().addTo(map)
+    liveGroupRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
 
     let cancelled = false
@@ -544,6 +551,36 @@ export function TripMap({
       map.setView([place.lat, place.lon], 9)
     }
   }, [data, origin, destination])
+
+  useEffect(() => {
+    const group = liveGroupRef.current
+    const map = mapRef.current
+    if (!group) return
+    group.clearLayers()
+    if (!livePosition) return
+
+    const marker = L.circleMarker([livePosition.lat, livePosition.lon], {
+      pane: 'weatherroute-checkpoints',
+      radius: 9,
+      color: '#FFFFFF',
+      weight: 3,
+      fillColor: '#C58A4B',
+      fillOpacity: 1,
+      opacity: 1,
+    })
+    marker.bindTooltip(
+      livePosition.source === 'gps' ? 'Live location' : 'Simulated truck',
+      {
+        direction: 'top',
+        offset: [0, -10],
+      },
+    )
+    marker.addTo(group)
+
+    if (followLivePosition && map) {
+      map.panTo([livePosition.lat, livePosition.lon])
+    }
+  }, [livePosition, followLivePosition])
 
   return (
     <div className="relative h-full w-full">

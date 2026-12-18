@@ -15,6 +15,7 @@ import {
   type PlanRoute,
 } from '../lib/api'
 import { initialRouteId } from '../lib/mapDisplay'
+import type { LivePosition } from '../lib/liveTracking'
 import {
   defaultDepartureLocalValue,
   getBrowserTimeZone,
@@ -46,6 +47,9 @@ interface TripContextValue {
   planData: PlanResponse | null
   showSummary: boolean
   selectedRoute: PlanRoute | null
+  trackingRouteId: string | null
+  livePosition: LivePosition | null
+  followLivePosition: boolean
   setOrigin: (place: PlanPlaceInput | null) => void
   setDestination: (place: PlanPlaceInput | null) => void
   setDepartureLocal: (value: string) => void
@@ -54,6 +58,10 @@ interface TripContextValue {
   setFormExpanded: (value: boolean) => void
   setSelectedRouteId: (routeId: string | null) => void
   setSelectedHour: (hour: number) => void
+  startTracking: (routeId: string) => void
+  stopTracking: () => void
+  setLivePosition: (position: LivePosition | null) => void
+  setFollowLivePosition: (follow: boolean) => void
   clearFieldError: (field: PlanFormField) => void
   handleOriginSelect: (place: PlanPlaceInput | null) => void
   handleDestinationSelect: (place: PlanPlaceInput | null) => void
@@ -87,6 +95,9 @@ export function TripStateProvider({ children }: { children: ReactNode }) {
   const [formExpanded, setFormExpanded] = useState(true)
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null)
   const [selectedHour, setSelectedHour] = useState(0)
+  const [trackingRouteId, setTrackingRouteId] = useState<string | null>(null)
+  const [livePosition, setLivePosition] = useState<LivePosition | null>(null)
+  const [followLivePosition, setFollowLivePosition] = useState(true)
   const [timeZone] = useState(getBrowserTimeZone)
   const requestRef = useRef<AbortController | null>(null)
 
@@ -157,6 +168,8 @@ export function TripStateProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController()
     requestRef.current = controller
     setFormExpanded(true)
+    setTrackingRouteId(null)
+    setLivePosition(null)
     setPlanState({ status: 'loading' })
 
     planTrip(validation.request, controller.signal)
@@ -175,6 +188,24 @@ export function TripStateProvider({ children }: { children: ReactNode }) {
         setPlanState({ status: 'error', error })
         setFormExpanded(true)
       })
+  }
+
+  const startTracking = (routeId: string) => {
+    setSelectedRouteId(routeId)
+    setTrackingRouteId(routeId)
+  }
+
+  const stopTracking = () => {
+    setTrackingRouteId(null)
+    setLivePosition(null)
+  }
+
+  const handleSelectRoute = (routeId: string | null) => {
+    setSelectedRouteId(routeId)
+    if (trackingRouteId && routeId !== trackingRouteId) {
+      setTrackingRouteId(null)
+      setLivePosition(null)
+    }
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -200,14 +231,21 @@ export function TripStateProvider({ children }: { children: ReactNode }) {
         planData,
         showSummary,
         selectedRoute,
+        trackingRouteId,
+        livePosition,
+        followLivePosition,
         setOrigin,
         setDestination,
         setDepartureLocal,
         setLoadInput,
         setInterval,
         setFormExpanded,
-        setSelectedRouteId,
+        setSelectedRouteId: handleSelectRoute,
         setSelectedHour,
+        startTracking,
+        stopTracking,
+        setLivePosition,
+        setFollowLivePosition,
         clearFieldError,
         handleOriginSelect,
         handleDestinationSelect,

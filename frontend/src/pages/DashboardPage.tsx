@@ -32,8 +32,15 @@ export function DashboardPage() {
     timeZone,
     planData,
     showSummary,
+    trackingRouteId,
+    livePosition,
+    followLivePosition,
     setSelectedRouteId,
     setSelectedHour,
+    startTracking,
+    stopTracking,
+    setLivePosition,
+    setFollowLivePosition,
     runPlan,
   } = useTripState()
   const statusRef = useRef<HTMLElement | null>(null)
@@ -82,6 +89,8 @@ export function DashboardPage() {
               selectedHour={selectedHour}
               timeZone={timeZone}
               layoutKey={showSummary ? 'summary' : 'form'}
+              livePosition={livePosition}
+              followLivePosition={followLivePosition}
               onSelectRoute={setSelectedRouteId}
             />
           </div>
@@ -218,7 +227,14 @@ export function DashboardPage() {
                 key={planState.data.generated_at}
                 data={planState.data}
                 selectedRouteId={selectedRouteId}
+                trackingRouteId={trackingRouteId}
+                livePosition={livePosition}
+                followLivePosition={followLivePosition}
                 onSelectRoute={setSelectedRouteId}
+                onStartTracking={startTracking}
+                onStopTracking={stopTracking}
+                onLivePositionChange={setLivePosition}
+                onFollowChange={setFollowLivePosition}
                 timeZone={timeZone}
               />
             )}

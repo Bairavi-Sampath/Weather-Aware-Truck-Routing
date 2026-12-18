@@ -13,7 +13,9 @@ import { formatLocalDateTime, formatNumber } from '../lib/planForm'
 interface RouteRecommendationCardsProps {
   data: PlanResponse
   selectedRouteId: string | null
+  trackingRouteId?: string | null
   onSelectRoute: (routeId: string) => void
+  onStartTracking?: (routeId: string) => void
   timeZone: string
 }
 
@@ -25,15 +27,19 @@ function RouteCard({
   index,
   data,
   selected,
+  tracking,
   timeZone,
   onSelect,
+  onStartTracking,
 }: {
   route: PlanRoute
   index: number
   data: PlanResponse
   selected: boolean
+  tracking: boolean
   timeZone: string
   onSelect: (routeId: string) => void
+  onStartTracking?: (routeId: string) => void
 }) {
   const rankIndex = data.ranking.indexOf(route.route_id)
   const isRecommended = data.recommended_route_id === route.route_id
@@ -94,7 +100,12 @@ function RouteCard({
       data-route-id={route.route_id}
       data-selected={String(selected)}
       data-recommended={String(isRecommended)}
-      onClick={() => onSelect(route.route_id)}
+      onClick={() => {
+        onSelect(route.route_id)
+        if (isRecommended) {
+          onStartTracking?.(route.route_id)
+        }
+      }}
       className={`group block w-full min-w-0 rounded-xl border p-3.5 text-left shadow-[var(--shadow-card)] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${cardStateClass}`}
     >
       <span className="flex min-w-0 items-start gap-2.5">
@@ -279,7 +290,13 @@ function RouteCard({
           selected ? 'text-primary-text' : 'text-muted'
         }`}
       >
-        {selected ? 'Selected on map' : 'Select on map'}
+        {tracking
+          ? 'Tracking live'
+          : isRecommended
+            ? 'Click to track live'
+            : selected
+              ? 'Selected on map'
+              : 'Select on map'}
         <ChevronRight
           aria-hidden="true"
           className={`h-3 w-3 transition ${
@@ -294,7 +311,9 @@ function RouteCard({
 export function RouteRecommendationCards({
   data,
   selectedRouteId,
+  trackingRouteId = null,
   onSelectRoute,
+  onStartTracking,
   timeZone,
 }: RouteRecommendationCardsProps) {
   const activeRouteId =
@@ -346,8 +365,10 @@ export function RouteRecommendationCards({
               index={index}
               data={data}
               selected={route.route_id === activeRouteId}
+              tracking={route.route_id === trackingRouteId}
               timeZone={timeZone}
               onSelect={onSelectRoute}
+              onStartTracking={onStartTracking}
             />
           ))}
         </div>

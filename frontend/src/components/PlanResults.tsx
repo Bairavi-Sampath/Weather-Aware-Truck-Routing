@@ -1,19 +1,28 @@
 import { useMemo, type CSSProperties } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Navigation } from 'lucide-react'
 
 import type { PlanResponse } from '../lib/api'
+import type { LivePosition } from '../lib/liveTracking'
 import { formatDuration, riskColor } from '../lib/mapDisplay'
 import { formatNumber, riskLabel } from '../lib/planForm'
 import { recommendationSummary } from '../lib/planSummary'
 import { plainLanguageWarnings } from '../lib/warnings'
 import { DrivingSafetyInstructions } from './DrivingSafetyInstructions'
+import { LiveRouteTracker } from './LiveRouteTracker'
 import { RouteRecommendationCards } from './RouteRecommendationCards'
 import { RouteWeatherSummary } from './RouteWeatherSummary'
 
 interface PlanResultsProps {
   data: PlanResponse
   selectedRouteId: string | null
+  trackingRouteId?: string | null
+  livePosition?: LivePosition | null
+  followLivePosition?: boolean
   onSelectRoute: (routeId: string) => void
+  onStartTracking?: (routeId: string) => void
+  onStopTracking?: () => void
+  onLivePositionChange?: (position: LivePosition | null) => void
+  onFollowChange?: (follow: boolean) => void
   timeZone: string
 }
 
@@ -24,10 +33,22 @@ function cssVars(vars: Record<string, string>): CSSProperties {
   return vars as CSSProperties
 }
 
-function RecommendationPanel({ data }: { data: PlanResponse }) {
+function RecommendationPanel({
+  data,
+  trackingRouteId,
+  onStartTracking,
+  onStopTracking,
+}: {
+  data: PlanResponse
+  trackingRouteId: string | null
+  onStartTracking?: (routeId: string) => void
+  onStopTracking?: () => void
+}) {
   const { recommendation } = data
   const summary = recommendationSummary(data)
   const { recommendedRoute, worstRisk } = summary
+  const isTrackingRecommended =
+    Boolean(recommendedRoute) && trackingRouteId === recommendedRoute?.route_id
 
   return (
     <section
@@ -92,6 +113,30 @@ function RecommendationPanel({ data }: { data: PlanResponse }) {
             </div>
           </dl>
         )}
+
+        {recommendedRoute && onStartTracking && (
+          <div className="mt-3">
+            {isTrackingRecommended ? (
+              <button
+                type="button"
+                onClick={onStopTracking}
+                className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-primary/40 bg-soft px-3 py-2 text-xs font-semibold text-primary-text transition hover:bg-soft/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <Navigation aria-hidden="true" className="h-3.5 w-3.5" />
+                Live tracking active · Stop
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartTracking(recommendedRoute.route_id)}
+                className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <Navigation aria-hidden="true" className="h-3.5 w-3.5" />
+                Start live tracking
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </section>
   )
@@ -100,7 +145,14 @@ function RecommendationPanel({ data }: { data: PlanResponse }) {
 export function PlanResults({
   data,
   selectedRouteId,
+  trackingRouteId = null,
+  livePosition = null,
+  followLivePosition = true,
   onSelectRoute,
+  onStartTracking,
+  onStopTracking,
+  onLivePositionChange,
+  onFollowChange,
   timeZone,
 }: PlanResultsProps) {
   const selectedRoute =
@@ -117,7 +169,28 @@ export function PlanResults({
 
   return (
     <div className="space-y-3">
-      <RecommendationPanel data={data} />
+      <RecommendationPanel
+        data={data}
+        trackingRouteId={trackingRouteId}
+        onStartTracking={onStartTracking}
+        onStopTracking={onStopTracking}
+      />
+
+      {selectedRoute &&
+        trackingRouteId === selectedRoute.route_id &&
+        onStopTracking &&
+        onLivePositionChange &&
+        onFollowChange && (
+          <LiveRouteTracker
+            data={data}
+            route={selectedRoute}
+            livePosition={livePosition}
+            followLivePosition={followLivePosition}
+            onLivePositionChange={onLivePositionChange}
+            onFollowChange={onFollowChange}
+            onStopTracking={onStopTracking}
+          />
+        )}
 
       {warnings.length > 0 && (
         <section
@@ -150,7 +223,9 @@ export function PlanResults({
       <RouteRecommendationCards
         data={data}
         selectedRouteId={selectedRouteId}
+        trackingRouteId={trackingRouteId}
         onSelectRoute={onSelectRoute}
+        onStartTracking={onStartTracking}
         timeZone={timeZone}
       />
 
