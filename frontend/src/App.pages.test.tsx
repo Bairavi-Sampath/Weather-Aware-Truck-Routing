@@ -40,10 +40,10 @@ vi.mock('./components/TripMap', async () => {
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true
 
-function jsonResponse(data: unknown): Response {
+function jsonResponse(data: unknown, status = 200): Response {
   return {
-    ok: true,
-    status: 200,
+    ok: status >= 200 && status < 300,
+    status,
     json: async () => data,
     headers: { get: () => null },
   } as unknown as Response
@@ -374,6 +374,7 @@ describe('Four-page dashboard', () => {
     })
     container.remove()
     window.location.hash = ''
+    Reflect.deleteProperty(navigator, 'clipboard')
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -413,6 +414,11 @@ describe('Four-page dashboard', () => {
       container.querySelector('main a[href="#/planner"]')?.textContent,
     ).toContain('Plan a trip')
     expect(container.querySelectorAll('#features-heading + ul > li')).toHaveLength(3)
+    expect(container.textContent).not.toContain('Current Location Weather')
+    expect(container.querySelector('#home-decision-heading')?.textContent).toBe(
+      'Current trip decision',
+    )
+    expect(container.textContent).toContain('No trip plan yet')
 
     goToHash('#/planner')
     expect(container.querySelector('form')).toBeTruthy()
@@ -576,6 +582,216 @@ describe('Four-page dashboard', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('shows the latest trip decision on Home from shared state without another request', async () => {
+    const fetchMock = planFetchMock()
+    vi.stubGlobal('fetch', fetchMock)
+    window.location.hash = '#/planner'
+    renderApp()
+
+    act(() => {
+      findButtonByText(container, 'Dallas').click()
+    })
+    await submitPlannerForm(container)
+    goToHash('#/')
+
+    const banner = container.querySelector(
+      'section[aria-labelledby="home-decision-heading"]',
+    )
+    expect(banner).toBeTruthy()
+    expect(banner?.getAttribute('aria-busy')).toBe('false')
+    expect(banner?.textContent).toContain('Route A — Direct')
+    expect(banner?.textContent).toContain(
+      'Route A is recommended because it is the only complete route and has no No Travel miles.',
+    )
+    expect(banner?.textContent).toContain('Recommended route')
+    expect(banner?.querySelector('.wr-risk-badge')?.textContent?.trim()).toBe(
+      'Moderate',
+    )
+    const routeOptionValues = Array.from(
+      banner?.querySelectorAll('dl > div > dd') ?? [],
+    ).map((value) => value.textContent?.trim())
+    expect(routeOptionValues).toEqual(['2 h', '40 mi', '2'])
+    expect(
+      banner?.querySelector('a[href="#/planner"]')?.textContent,
+    ).toContain('Review trip')
+    expect(
+      banner?.querySelector('a[href="#/weather"]')?.textContent,
+    ).toContain('Weather details')
+    expect(banner?.textContent).not.toContain('No trip plan yet')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows loading on Home and Weather Details while the shared plan request is pending', async () => {
+    let resolvePlan!: (response: Response) => void
+    const pendingPlan = new Promise<Response>((resolve) => {
+      resolvePlan = resolve
+    })
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/trips/plan/')) return pendingPlan
+      return Promise.reject(new Error(`Unexpected request: ${url}`))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    window.location.hash = '#/planner'
+    renderApp()
+
+    act(() => {
+      findButtonByText(container, 'Dallas').click()
+    })
+    await submitPlannerForm(container)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    goToHash('#/')
+    const homeBanner = container.querySelector(
+      'section[aria-labelledby="home-decision-heading"]',
+    )
+    expect(homeBanner?.getAttribute('aria-busy')).toBe('true')
+    expect(
+      homeBanner?.querySelector('[role="status"]')?.textContent,
+    ).toContain('Planning trip…')
+    expect(homeBanner?.textContent).not.toContain('No trip plan yet')
+
+    goToHash('#/weather')
+    const weatherLoadingHeading = container.querySelector(
+      '#weather-loading-heading',
+    )
+    expect(weatherLoadingHeading?.textContent).toBe('Planning your trip…')
+    const weatherLoadingCard = weatherLoadingHeading?.closest('section')
+    expect(weatherLoadingCard?.getAttribute('role')).toBe('status')
+    expect(weatherLoadingCard?.getAttribute('aria-busy')).toBe('true')
+    expect(container.textContent).not.toContain('No trip plan to inspect yet')
+    expect(container.textContent).not.toContain('Trip planning did not finish')
+
+    await act(async () => {
+      resolvePlan(jsonResponse(planFixture()))
+      await pendingPlan
+    })
+    await waitForUi()
+
+    expect(container.querySelector('#weather-loading-heading')).toBeNull()
+    expect(
+      container.querySelector('#selected-route-heading')?.textContent,
+    ).toBe('Route A — Direct')
+
+    goToHash('#/')
+    const settledBanner = container.querySelector(
+      'section[aria-labelledby="home-decision-heading"]',
+    )
+    expect(settledBanner?.getAttribute('aria-busy')).toBe('false')
+    expect(settledBanner?.textContent).toContain('Route A — Direct')
+    expect(settledBanner?.textContent).not.toContain('Planning trip…')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a shared planning error on Home and Weather Details', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/trips/plan/')) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              error: {
+                code: 'service_unavailable',
+                message: 'Planning service is busy.',
+              },
+            },
+            503,
+          ),
+        )
+      }
+      return Promise.reject(new Error(`Unexpected request: ${url}`))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    window.location.hash = '#/planner'
+    renderApp()
+
+    act(() => {
+      findButtonByText(container, 'Dallas').click()
+    })
+    await submitPlannerForm(container)
+
+    goToHash('#/')
+    const homeBanner = container.querySelector(
+      'section[aria-labelledby="home-decision-heading"]',
+    )
+    expect(homeBanner?.querySelector('[role="alert"]')?.textContent).toContain(
+      'Planning service is busy.',
+    )
+    expect(homeBanner?.textContent).toContain('Review and retry')
+    expect(homeBanner?.textContent).not.toContain('No trip plan yet')
+
+    goToHash('#/weather')
+    const weatherErrorHeading = container.querySelector(
+      '#weather-error-heading',
+    )
+    expect(weatherErrorHeading?.textContent).toBe('Trip planning did not finish')
+    const weatherErrorCard = weatherErrorHeading?.closest('section')
+    expect(weatherErrorCard?.getAttribute('role')).toBe('alert')
+    expect(weatherErrorCard?.textContent).toContain('Planning service is busy.')
+    expect(
+      weatherErrorCard?.querySelector('a[href="#/planner"]')?.textContent,
+    ).toContain('Back to Trip Planner')
+    expect(container.textContent).not.toContain('No trip plan to inspect yet')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('copies a plain-text trip summary and reports clipboard failures', async () => {
+    const fetchMock = planFetchMock()
+    vi.stubGlobal('fetch', fetchMock)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    window.location.hash = '#/planner'
+    renderApp()
+
+    act(() => {
+      findButtonByText(container, 'Dallas').click()
+    })
+    await submitPlannerForm(container)
+
+    const summaryCard = container.querySelector(
+      'section[aria-label="Current trip summary"]',
+    )
+    const copyButton = findButtonByText(container, 'Copy summary')
+    await act(async () => {
+      copyButton.click()
+      await Promise.resolve()
+    })
+    await waitForUi()
+
+    expect(writeText).toHaveBeenCalledTimes(1)
+    const copiedText = String(writeText.mock.calls[0]?.[0])
+    expect(copiedText).toContain(
+      'WeatherRoute trip: Dallas, TX, USA → Kansas City, MO, USA',
+    )
+    expect(copiedText).toContain('Load: 30,000 lb')
+    expect(copiedText).toContain('Checkpoints: every 50 mi')
+    expect(copiedText).toContain('Decision: Route A — Direct')
+    expect(copiedText).toContain(
+      'Reason: Route A is recommended because it is the only complete route and has no No Travel miles.',
+    )
+    expect(copiedText).toContain('Route: 2 h · 40 mi · worst risk Moderate')
+    expect(summaryCard?.textContent).toContain('Trip summary copied.')
+    expect(copyButton.disabled).toBe(false)
+
+    writeText.mockRejectedValueOnce(new Error('Clipboard permission denied'))
+    await act(async () => {
+      copyButton.click()
+      await Promise.resolve()
+    })
+    await waitForUi()
+
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(summaryCard?.textContent).toContain(
+      'Could not copy. Select the trip details and copy them manually.',
+    )
+    expect(summaryCard?.textContent).not.toContain('Trip summary copied.')
+    expect(copyButton.disabled).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('renders actual backend weather values in Weather Details and never classifies unavailable data as Low', async () => {
     const fetchMock = planFetchMock()
     vi.stubGlobal('fetch', fetchMock)
@@ -597,6 +813,42 @@ describe('Four-page dashboard', () => {
     expect(container.textContent).toContain('28 mph')
     expect(container.textContent).toContain('0.25 in')
     expect(container.textContent).toContain('0.5 in')
+
+    const worstSection = container.querySelector(
+      '[data-weather-section="worst-checkpoints"]',
+    )
+    expect(worstSection?.getAttribute('data-route-id')).toBe('A')
+    expect(worstSection?.textContent).toContain(
+      'Highest reported risk on Route A — Direct',
+    )
+    expect(worstSection?.textContent).toContain(
+      'Destination — Kansas City, MO, USA',
+    )
+    expect(worstSection?.textContent).toContain('Start — Dallas, TX, USA')
+    expect(
+      Array.from(worstSection?.querySelectorAll('.wr-risk-badge') ?? []).map(
+        (badge) => badge.textContent?.trim(),
+      ),
+    ).toEqual(['Moderate', 'Low'])
+
+    const riskChart = container.querySelector(
+      '[data-chart="risk-by-distance"]',
+    )
+    expect(riskChart?.getAttribute('data-route-id')).toBe('A')
+    expect(
+      riskChart?.querySelectorAll('svg circle[data-checkpoint-index]'),
+    ).toHaveLength(2)
+    expect(
+      riskChart?.querySelectorAll('svg path[data-risk-segment]'),
+    ).toHaveLength(1)
+
+    const windChart = container.querySelector('[data-chart="wind-speed"]')
+    expect(windChart?.getAttribute('data-route-id')).toBe('A')
+    expect(
+      windChart?.querySelectorAll('svg circle[data-checkpoint-index]'),
+    ).toHaveLength(2)
+    expect(windChart?.querySelectorAll('[data-wind-threshold]')).toHaveLength(4)
+    expect(windChart?.textContent).toContain('28 mph · risk Moderate')
 
     let rows = Array.from(
       container.querySelectorAll(
@@ -633,6 +885,48 @@ describe('Four-page dashboard', () => {
     expect(container.textContent).toContain('No weather reading available')
     expect(container.textContent).not.toContain('Worst risk: Low')
     expect(container.textContent).not.toContain('Highest wind 10 mph')
+
+    const worstRouteB = container.querySelector(
+      '[data-weather-section="worst-checkpoints"]',
+    )
+    expect(worstRouteB?.getAttribute('data-route-id')).toBe('B')
+    expect(worstRouteB?.textContent).toContain(
+      'Highest reported risk on Route B — Longer alternative',
+    )
+    expect(worstRouteB?.textContent).toContain(
+      'No checkpoint risk levels are available for Route B.',
+    )
+    expect(worstRouteB?.querySelectorAll('li[data-checkpoint-index]')).toHaveLength(
+      0,
+    )
+    expect(worstRouteB?.querySelector('.wr-risk-badge')).toBeNull()
+
+    const riskRouteB = container.querySelector('[data-chart="risk-by-distance"]')
+    expect(riskRouteB?.getAttribute('data-route-id')).toBe('B')
+    const riskPointsRouteB = Array.from(
+      riskRouteB?.querySelectorAll('svg circle[data-checkpoint-index]') ?? [],
+    )
+    expect(riskPointsRouteB).toHaveLength(2)
+    for (const point of riskPointsRouteB) {
+      expect(point.getAttribute('data-risk-level')).toBe('Unavailable')
+    }
+    expect(
+      riskRouteB?.querySelectorAll('svg path[data-risk-segment]'),
+    ).toHaveLength(0)
+    expect(riskRouteB?.textContent).toContain('0 rated')
+
+    const windRouteB = container.querySelector('[data-chart="wind-speed"]')
+    expect(windRouteB?.getAttribute('data-route-id')).toBe('B')
+    expect(
+      windRouteB?.querySelectorAll('svg circle[data-checkpoint-index]'),
+    ).toHaveLength(0)
+    expect(
+      windRouteB?.querySelectorAll('svg path[data-wind-segment]'),
+    ).toHaveLength(0)
+    expect(windRouteB?.textContent).toContain(
+      'No available wind readings for Route B.',
+    )
+    expect(windRouteB?.querySelectorAll('[data-wind-threshold]')).toHaveLength(4)
 
     rows = Array.from(
       container.querySelectorAll(

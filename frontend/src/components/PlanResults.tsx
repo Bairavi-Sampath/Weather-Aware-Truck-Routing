@@ -7,7 +7,7 @@ import {
   ListChecks,
 } from 'lucide-react'
 
-import type { PlanResponse, PlanRoute, RiskLevel } from '../lib/api'
+import type { PlanResponse, PlanRoute } from '../lib/api'
 import {
   formatDuration,
   RISK_LEVELS,
@@ -16,6 +16,7 @@ import {
   routeRiskMiles,
 } from '../lib/mapDisplay'
 import { formatNumber, riskLabel } from '../lib/planForm'
+import { recommendationSummary } from '../lib/planSummary'
 import { plainLanguageWarnings } from '../lib/warnings'
 import {
   CheckpointRow,
@@ -36,60 +37,16 @@ function cssVars(vars: Record<string, string>): CSSProperties {
   return vars as CSSProperties
 }
 
-function recommendationHeading(data: PlanResponse): string {
-  const recommendation = data.recommendation
-  if (recommendation.action === 'recommend_route') {
-    const route = data.routes.find(
-      (item) => item.route_id === recommendation.recommended_route_id,
-    )
-    const id = recommendation.recommended_route_id
-    return route?.label ? `Route ${id} — ${route.label}` : `Route ${id}`
-  }
-  if (recommendation.action === 'delay_departure') {
-    return 'Delay departure recommended'
-  }
-  if (recommendation.action === 'no_complete_route') {
-    return 'No complete route available'
-  }
-  return 'Recommendation'
-}
-
-function worstRiskForRoute(route: PlanRoute): RiskLevel | null {
-  if (!route.metrics.complete || route.metrics.average_risk === null) return null
-  for (const level of [...RISK_LEVELS].reverse()) {
-    if (routeRiskMiles(route.metrics, level) > 0) return level
-  }
-  return null
-}
-
 function RecommendationPanel({ data }: { data: PlanResponse }) {
-  const recommendation = data.recommendation
-  const isRecommendedRoute = recommendation.action === 'recommend_route'
-  const isDelay = recommendation.action === 'delay_departure'
-  const statusColor = isRecommendedRoute
-    ? 'var(--primary)'
-    : isDelay
-      ? 'var(--warning)'
-      : 'var(--danger)'
-  const badgeLabel = isRecommendedRoute
-    ? 'Recommended route'
-    : isDelay
-      ? 'Delay departure'
-      : recommendation.action === 'no_complete_route'
-        ? 'No complete route'
-        : 'Recommendation'
-  const recommendedRoute = isRecommendedRoute
-    ? data.routes.find(
-        (route) => route.route_id === recommendation.recommended_route_id,
-      )
-    : undefined
-  const worstRisk = recommendedRoute ? worstRiskForRoute(recommendedRoute) : null
+  const { recommendation } = data
+  const summary = recommendationSummary(data)
+  const { recommendedRoute, worstRisk } = summary
 
   return (
     <section
       aria-labelledby="recommendation-heading"
       className="wr-status-panel overflow-hidden rounded-xl border shadow-[var(--shadow-card)]"
-      style={cssVars({ '--status-color': statusColor })}
+      style={cssVars({ '--status-color': summary.statusColor })}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
         <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
@@ -99,9 +56,9 @@ function RecommendationPanel({ data }: { data: PlanResponse }) {
           <span
             aria-hidden="true"
             className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: statusColor }}
+            style={{ backgroundColor: summary.statusColor }}
           />
-          {badgeLabel}
+          {summary.badgeLabel}
         </span>
       </div>
 
@@ -110,7 +67,7 @@ function RecommendationPanel({ data }: { data: PlanResponse }) {
           id="recommendation-heading"
           className="break-words text-base font-semibold tracking-[-0.01em] text-foreground"
         >
-          {recommendationHeading(data)}
+          {summary.title}
         </h2>
         <p className="mt-1.5 break-words text-xs leading-5 text-muted">
           {recommendation.reason}

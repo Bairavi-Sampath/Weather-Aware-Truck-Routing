@@ -2,7 +2,9 @@ import {
   AlertTriangle,
   ArrowRight,
   CloudSun,
+  LoaderCircle,
   Route,
+  type LucideIcon,
 } from 'lucide-react'
 
 import {
@@ -11,6 +13,9 @@ import {
   cssVars,
   microLabel,
 } from '../components/RouteDetails'
+import { RiskByDistanceChart } from '../components/RiskByDistanceChart'
+import { WindSpeedChart } from '../components/WindSpeedChart'
+import { WorstCheckpoints } from '../components/WorstCheckpoints'
 import {
   formatDuration,
   RISK_LEVELS,
@@ -25,40 +30,86 @@ import {
 } from '../lib/planForm'
 import { useTripState } from '../state/TripContext'
 
-function EmptyWeatherDetails({ hasPlan }: { hasPlan: boolean }) {
+function planErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) return error.message
+  return 'The trip plan request did not complete. Return to the Trip Planner and try again.'
+}
+
+function WeatherStatusCard({
+  headingId,
+  title,
+  description,
+  Icon,
+  iconClassName,
+  actionLabel,
+  role,
+  live,
+  busy = false,
+}: {
+  headingId: string
+  title: string
+  description: string
+  Icon: LucideIcon
+  iconClassName?: string
+  actionLabel: string
+  role?: 'status' | 'alert'
+  live?: 'polite' | 'assertive'
+  busy?: boolean
+}) {
   return (
     <section
-      aria-labelledby="weather-empty-heading"
+      aria-labelledby={headingId}
+      aria-live={live}
+      aria-busy={busy || undefined}
+      role={role}
       className="rounded-2xl border border-dashed border-border-strong bg-card/70 p-6 text-center shadow-[var(--shadow-card)] sm:p-10"
     >
       <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-xl bg-soft text-primary-text">
-        <CloudSun aria-hidden="true" className="h-5 w-5" />
+        <Icon
+          aria-hidden="true"
+          className={`h-5 w-5 ${iconClassName ?? ''}`}
+        />
       </span>
       <h2
-        id="weather-empty-heading"
+        id={headingId}
         className="mt-4 text-lg font-semibold tracking-[-0.01em] text-foreground"
       >
-        {hasPlan ? 'No routes to inspect' : 'No trip plan to inspect yet'}
+        {title}
       </h2>
-      <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-muted">
-        {hasPlan
-          ? 'The planner returned no route options for this trip. Return to the Trip Planner to adjust the trip or try another departure.'
-          : 'Plan a trip to see the selected route’s checkpoint ETAs, wind, rain, snow, risk, and highest reported values.'}
+      <p className="mx-auto mt-2 max-w-lg break-words text-sm leading-6 text-muted">
+        {description}
       </p>
       <a
         href="#/planner"
         className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       >
-        {hasPlan ? 'Back to Trip Planner' : 'Go to Trip Planner'}
+        {actionLabel}
         <ArrowRight aria-hidden="true" className="h-4 w-4" />
       </a>
     </section>
   )
 }
 
+function EmptyWeatherDetails({ hasPlan }: { hasPlan: boolean }) {
+  return (
+    <WeatherStatusCard
+      headingId="weather-empty-heading"
+      title={hasPlan ? 'No routes to inspect' : 'No trip plan to inspect yet'}
+      description={
+        hasPlan
+          ? 'The planner returned no route options for this trip. Return to the Trip Planner to adjust the trip or try another departure.'
+          : 'Plan a trip to see the selected route’s checkpoint ETAs, wind, rain, snow, risk, and highest reported values.'
+      }
+      Icon={CloudSun}
+      actionLabel={hasPlan ? 'Back to Trip Planner' : 'Go to Trip Planner'}
+    />
+  )
+}
+
 export function WeatherDetailsPage() {
   const {
     planData,
+    planState,
     selectedRoute,
     selectedRouteId,
     setSelectedRouteId,
@@ -77,7 +128,30 @@ export function WeatherDetailsPage() {
               Checkpoint weather and risk
             </h1>
           </header>
-          <EmptyWeatherDetails hasPlan={false} />
+          {planState.status === 'loading' ? (
+            <WeatherStatusCard
+              headingId="weather-loading-heading"
+              title="Planning your trip…"
+              description="Routes, checkpoint weather, and risk will appear here when planning finishes. The form stays on the Trip Planner while this runs."
+              Icon={LoaderCircle}
+              iconClassName="motion-safe:animate-spin"
+              actionLabel="Back to Trip Planner"
+              role="status"
+              live="polite"
+              busy
+            />
+          ) : planState.status === 'error' ? (
+            <WeatherStatusCard
+              headingId="weather-error-heading"
+              title="Trip planning did not finish"
+              description={planErrorMessage(planState.error)}
+              Icon={AlertTriangle}
+              actionLabel="Back to Trip Planner"
+              role="alert"
+            />
+          ) : (
+            <EmptyWeatherDetails hasPlan={false} />
+          )}
         </div>
       </main>
     )
@@ -302,6 +376,17 @@ export function WeatherDetailsPage() {
           <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5">
             <SelectedRouteWeatherHighlights route={route} timeZone={timeZone} />
           </section>
+
+          <WorstCheckpoints
+            route={route}
+            originLabel={planData.origin.label}
+            destinationLabel={planData.destination.label}
+            timeZone={timeZone}
+          />
+
+          <RiskByDistanceChart route={route} />
+
+          <WindSpeedChart route={route} />
 
           <section
             aria-labelledby="weather-checkpoints-heading"

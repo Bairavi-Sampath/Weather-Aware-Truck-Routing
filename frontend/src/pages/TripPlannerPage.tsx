@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
   Check,
   ChevronRight,
+  Copy,
+  LoaderCircle,
   Pencil,
   Route,
   Sparkles,
@@ -14,11 +16,13 @@ import { PlaceSearch } from '../components/PlaceSearch'
 import { PlanResults } from '../components/PlanResults'
 import { TripMap } from '../components/TripMap'
 import { ApiError } from '../lib/api'
+import { copyTextToClipboard } from '../lib/clipboard'
 import {
   CHECKPOINT_INTERVALS,
   EXAMPLE_TRIPS,
   formatNumber,
 } from '../lib/planForm'
+import { buildTripSummary } from '../lib/planSummary'
 import { useTripState } from '../state/TripContext'
 
 function errorMessage(error: unknown): string {
@@ -89,6 +93,42 @@ export function TripPlannerPage() {
     handleSubmit,
   } = useTripState()
   const statusRef = useRef<HTMLElement | null>(null)
+  const copyResetRef = useRef<number | null>(null)
+  const [copyState, setCopyState] = useState<
+    'idle' | 'copying' | 'copied' | 'error'
+  >('idle')
+
+  useEffect(() => {
+    setCopyState('idle')
+  }, [planData])
+
+  useEffect(
+    () => () => {
+      if (copyResetRef.current !== null) {
+        window.clearTimeout(copyResetRef.current)
+      }
+    },
+    [],
+  )
+
+  const handleCopySummary = async () => {
+    if (!planData) return
+    if (copyResetRef.current !== null) {
+      window.clearTimeout(copyResetRef.current)
+      copyResetRef.current = null
+    }
+    setCopyState('copying')
+    try {
+      await copyTextToClipboard(buildTripSummary(planData, timeZone))
+      setCopyState('copied')
+      copyResetRef.current = window.setTimeout(() => {
+        setCopyState('idle')
+        copyResetRef.current = null
+      }, 2_500)
+    } catch {
+      setCopyState('error')
+    }
+  }
 
   useEffect(() => {
     if (planState.status !== 'loading' && planState.status !== 'error') return
@@ -153,14 +193,53 @@ export function TripPlannerPage() {
                     {summaryMeta}
                   </p>
                 </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 sm:pl-11">
+                <button
+                  type="button"
+                  onClick={() => void handleCopySummary()}
+                  disabled={copyState === 'copying'}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-field px-2.5 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {copyState === 'copying' ? (
+                    <LoaderCircle
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 motion-safe:animate-spin"
+                    />
+                  ) : copyState === 'copied' ? (
+                    <Check aria-hidden="true" className="h-3.5 w-3.5 text-success" />
+                  ) : (
+                    <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                  )}
+                  {copyState === 'copying' ? 'Copying…' : 'Copy summary'}
+                </button>
                 <button
                   type="button"
                   onClick={() => setFormExpanded(true)}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-field px-2.5 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-field px-2.5 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
                   Edit
                 </button>
+                {copyState === 'copied' && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="text-[11px] font-medium leading-4 text-success-text"
+                  >
+                    Trip summary copied.
+                  </span>
+                )}
+                {copyState === 'error' && (
+                  <span
+                    role="alert"
+                    className="text-[11px] leading-4 text-danger-text"
+                  >
+                    Could not copy. Select the trip details and copy them
+                    manually.
+                  </span>
+                )}
               </div>
             </section>
           ) : (
