@@ -838,14 +838,14 @@ describe('App planning form', () => {
         button.textContent?.includes(name),
       ) as HTMLButtonElement | undefined
 
-    const dallasKansasCity = findExampleButton('Dallas → Kansas City')
-    expect(dallasKansasCity).toBeTruthy()
+    const mumbaiPune = findExampleButton('Mumbai → Pune')
+    expect(mumbaiPune).toBeTruthy()
     act(() => {
-      dallasKansasCity!.click()
+      mumbaiPune!.click()
     })
 
-    expect(container.textContent).toContain('Dallas, TX, USA')
-    expect(container.textContent).toContain('Kansas City, MO, USA')
+    expect(container.textContent).toContain('Mumbai, MH, India')
+    expect(container.textContent).toContain('Pune, MH, India')
     expect(container.textContent).toContain('Change origin')
     expect(container.textContent).toContain('Change destination')
     const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
@@ -861,13 +861,13 @@ describe('App planning form', () => {
     expect(departureUtc).not.toBeNull()
     expect(Date.parse(departureUtc!)).toBeGreaterThan(Date.now())
 
-    const denverSaltLake = findExampleButton('Denver → Salt Lake City')
-    expect(denverSaltLake).toBeTruthy()
+    const delhiJaipur = findExampleButton('New Delhi → Jaipur')
+    expect(delhiJaipur).toBeTruthy()
     act(() => {
-      denverSaltLake!.click()
+      delhiJaipur!.click()
     })
-    expect(container.textContent).toContain('Denver, CO, USA')
-    expect(container.textContent).toContain('Salt Lake City, UT, USA')
+    expect(container.textContent).toContain('New Delhi, DL, India')
+    expect(container.textContent).toContain('Jaipur, RJ, India')
     expect(loadInput.value).toBe('36000')
     expect(intervalSelect.value).toBe('50')
     expect(fetchMock).not.toHaveBeenCalled()

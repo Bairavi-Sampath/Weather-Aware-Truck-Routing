@@ -35,8 +35,8 @@ interface TripMapProps {
   onSelectRoute: (routeId: string) => void
 }
 
-const DEFAULT_CENTER: [number, number] = [39.8283, -98.5795]
-const DEFAULT_ZOOM = 4
+const DEFAULT_CENTER: [number, number] = [22.5937, 78.9629]
+const DEFAULT_ZOOM = 5
 
 const OSM_TILES = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 const MAP_ATTRIBUTION =

@@ -713,7 +713,7 @@ describe('TripMap', () => {
     await flushEffects()
 
     expect(fake.state.maps).toHaveLength(1)
-    expect(fake.state.maps[0].options.zoom).toBe(4)
+    expect(fake.state.maps[0].options.zoom).toBe(5)
     expect(fake.state.polylines).toHaveLength(0)
     expect(fake.state.markers).toHaveLength(0)
     expect(fake.state.fitBoundsCalls).toHaveLength(0)

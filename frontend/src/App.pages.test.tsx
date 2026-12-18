@@ -565,7 +565,7 @@ describe('Dashboard workspace', () => {
 
     const form = container.querySelector('form')
     expect(form).toBeTruthy()
-    const example = findButtonByText(container, 'Dallas')
+    const example = findButtonByText(container, 'Mumbai')
     act(() => {
       example.click()
     })
@@ -575,8 +575,8 @@ describe('Dashboard workspace', () => {
     expect(container.querySelector('#dashboard-heading')?.textContent).toBe(
       'Dashboard',
     )
-    expect(container.textContent).toContain('Dallas, TX, USA')
-    expect(container.textContent).toContain('Kansas City, MO, USA')
+    expect(container.textContent).toContain('Mumbai, MH, India')
+    expect(container.textContent).toContain('Pune, MH, India')
     expect(container.textContent).toContain('Change origin')
     expect(container.textContent).toContain('Change destination')
     const loadInput = container.querySelector('#load-lbs') as HTMLInputElement
@@ -595,7 +595,7 @@ describe('Dashboard workspace', () => {
     renderApp()
 
     act(() => {
-      findButtonByText(container, 'Dallas').click()
+      findButtonByText(container, 'Mumbai').click()
     })
     await submitPlannerForm(container)
 
@@ -708,7 +708,7 @@ describe('Dashboard workspace', () => {
       'Dashboard',
     )
     act(() => {
-      findButtonByText(container, 'Dallas').click()
+      findButtonByText(container, 'Mumbai').click()
     })
     await submitPlannerForm(container)
 
@@ -830,7 +830,7 @@ describe('Dashboard workspace', () => {
     renderApp()
 
     act(() => {
-      findButtonByText(container, 'Dallas').click()
+      findButtonByText(container, 'Mumbai').click()
     })
     await submitPlannerForm(container)
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -1056,7 +1056,7 @@ describe('Dashboard workspace', () => {
     renderApp()
 
     act(() => {
-      findButtonByText(container, 'Dallas').click()
+      findButtonByText(container, 'Mumbai').click()
     })
     await submitPlannerForm(container)
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -1133,7 +1133,7 @@ describe('Dashboard workspace', () => {
     renderApp()
 
     act(() => {
-      findButtonByText(container, 'Dallas').click()
+      findButtonByText(container, 'Mumbai').click()
     })
     await submitPlannerForm(container)
 
@@ -1177,7 +1177,7 @@ describe('Dashboard workspace', () => {
     renderApp()
 
     act(() => {
-      findButtonByText(container, 'Dallas').click()
+      findButtonByText(container, 'Mumbai').click()
     })
     await submitPlannerForm(container)
 
@@ -1229,7 +1229,7 @@ describe('Dashboard workspace', () => {
     renderApp()
 
     act(() => {
-      findButtonByText(container, 'Dallas').click()
+      findButtonByText(container, 'Mumbai').click()
     })
     await submitPlannerForm(container)
     goToHash('#/weather')
@@ -1404,7 +1404,7 @@ describe('Dashboard workspace', () => {
     renderApp()
 
     act(() => {
-      findButtonByText(container, 'Dallas').click()
+      findButtonByText(container, 'Mumbai').click()
     })
     await submitPlannerForm(container)
     goToHash('#/weather')
