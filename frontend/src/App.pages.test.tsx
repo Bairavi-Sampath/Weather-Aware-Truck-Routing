@@ -13,6 +13,10 @@ import type {
   RiskLevel,
   RiskResult,
 } from './lib/api'
+import {
+  formatLocalDateTime,
+  getBrowserTimeZone,
+} from './lib/planForm'
 
 vi.mock('./components/TripMap', async () => {
   const React = await import('react')
@@ -409,16 +413,31 @@ describe('Four-page dashboard', () => {
     expect(links[1].getAttribute('aria-current')).toBeNull()
     expect(
       container.querySelector('#home-heading')?.textContent,
-    ).toContain('Plan truck routes around the weather.')
+    ).toBe('Truck Dispatch Overview')
     expect(
-      container.querySelector('main a[href="#/planner"]')?.textContent,
-    ).toContain('Plan a trip')
-    expect(container.querySelectorAll('#features-heading + ul > li')).toHaveLength(3)
+      container.querySelector('main a[href="#/guide"]')?.textContent,
+    ).toContain('Routing Guide')
+    const plannerCtas = Array.from(
+      container.querySelectorAll('main a[href="#/planner"]'),
+    )
+    expect(plannerCtas).toHaveLength(1)
+    expect(plannerCtas[0].textContent).toContain('Plan a trip')
+    expect(container.querySelector('#features-heading')).toBeNull()
+    expect(container.textContent).not.toContain(
+      'Weather intelligence for safer journeys',
+    )
+    expect(container.querySelector('#risk-load-rules-heading')).toBeNull()
+    expect(container.textContent).not.toContain('Risk & Load Rules')
+    const examplesSection = container
+      .querySelector('#home-examples-heading')
+      ?.closest('section')
+    expect(examplesSection?.querySelectorAll('button')).toHaveLength(3)
     expect(container.textContent).not.toContain('Current Location Weather')
     expect(container.querySelector('#home-decision-heading')?.textContent).toBe(
       'Current trip decision',
     )
-    expect(container.textContent).toContain('No trip plan yet')
+    expect(container.textContent).toContain('No trip planned')
+    expect(container.textContent).not.toContain('No trip plan yet')
 
     goToHash('#/planner')
     expect(container.querySelector('form')).toBeTruthy()
@@ -443,7 +462,7 @@ describe('Four-page dashboard', () => {
     goToHash('#/unknown-page')
     expect(
       container.querySelector('#home-heading')?.textContent,
-    ).toContain('Plan truck routes around the weather.')
+    ).toBe('Truck Dispatch Overview')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -599,6 +618,8 @@ describe('Four-page dashboard', () => {
     )
     expect(banner).toBeTruthy()
     expect(banner?.getAttribute('aria-busy')).toBe('false')
+    expect(banner?.textContent).toContain('Dallas, TX, USA')
+    expect(banner?.textContent).toContain('Kansas City, MO, USA')
     expect(banner?.textContent).toContain('Route A — Direct')
     expect(banner?.textContent).toContain(
       'Route A is recommended because it is the only complete route and has no No Travel miles.',
@@ -607,17 +628,38 @@ describe('Four-page dashboard', () => {
     expect(banner?.querySelector('.wr-risk-badge')?.textContent?.trim()).toBe(
       'Moderate',
     )
-    const routeOptionValues = Array.from(
-      banner?.querySelectorAll('dl > div > dd') ?? [],
-    ).map((value) => value.textContent?.trim())
-    expect(routeOptionValues).toEqual(['2 h', '40 mi', '2'])
+    const timeZone = getBrowserTimeZone()
+    const dispatchMetrics = Array.from(
+      banner?.querySelectorAll('dl > div') ?? [],
+    ).map((metric) => ({
+      label: metric.querySelector('dt')?.textContent?.trim(),
+      value: metric.querySelector('dd')?.textContent?.trim(),
+    }))
+    expect(dispatchMetrics).toEqual([
+      { label: 'Duration', value: '2 h' },
+      { label: 'Distance', value: '40 mi' },
+      {
+        label: 'ETA',
+        value: formatLocalDateTime('2026-12-19T23:00:00+00:00', {
+          timeZone,
+        }),
+      },
+      { label: 'Load', value: '30,000 lb' },
+    ])
+    expect(banner?.textContent).toContain(
+      `Departure ${formatLocalDateTime('2026-12-19T21:00:00+00:00', {
+        timeZone,
+      })}`,
+    )
+    expect(banner?.textContent).toContain('Checkpoints every 50 mi')
+    expect(banner?.textContent).toContain('2 route options')
     expect(
       banner?.querySelector('a[href="#/planner"]')?.textContent,
     ).toContain('Review trip')
     expect(
       banner?.querySelector('a[href="#/weather"]')?.textContent,
     ).toContain('Weather details')
-    expect(banner?.textContent).not.toContain('No trip plan yet')
+    expect(banner?.textContent).not.toContain('No trip planned')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -649,7 +691,7 @@ describe('Four-page dashboard', () => {
     expect(
       homeBanner?.querySelector('[role="status"]')?.textContent,
     ).toContain('Planning trip…')
-    expect(homeBanner?.textContent).not.toContain('No trip plan yet')
+    expect(homeBanner?.textContent).not.toContain('No trip planned')
 
     goToHash('#/weather')
     const weatherLoadingHeading = container.querySelector(
@@ -718,7 +760,7 @@ describe('Four-page dashboard', () => {
       'Planning service is busy.',
     )
     expect(homeBanner?.textContent).toContain('Review and retry')
-    expect(homeBanner?.textContent).not.toContain('No trip plan yet')
+    expect(homeBanner?.textContent).not.toContain('No trip planned')
 
     goToHash('#/weather')
     const weatherErrorHeading = container.querySelector(
